@@ -116,6 +116,10 @@ struct Profile {
     r2: R2Config,
     gemini_api_keys: Vec<String>,
     ai_reply_enabled: bool,
+    // Sakelar balasan AI per platform (v0.3.0). Profil lama belum punya
+    // field ini: None berarti mengikuti ai_reply_enabled bersama.
+    ai_reply_threads_enabled: Option<bool>,
+    ai_reply_instagram_enabled: Option<bool>,
     queue_folder: String,
     posted_folder: String,
     node_exe_path: String,
@@ -151,6 +155,28 @@ struct DashboardState {
     ig_last_post_time: Option<String>,
     ig_queue_count: usize,
     ig_next_in_queue: Option<String>,
+    // Untuk tab Kalender: antrean terurut (tertua dulu) + riwayat tayang.
+    queue_threads: Vec<String>,
+    queue_instagram: Vec<String>,
+    posted_threads: Vec<PostedEntry>,
+    posted_instagram: Vec<PostedEntry>,
+}
+
+#[derive(Serialize, Clone)]
+struct PostedEntry {
+    name: Option<String>,
+    post_id: Option<String>,
+    post_type: Option<String>,
+    posted_at: Option<String>,
+}
+
+impl Profile {
+    fn ai_reply_threads(&self) -> bool {
+        self.ai_reply_threads_enabled.unwrap_or(self.ai_reply_enabled)
+    }
+    fn ai_reply_instagram(&self) -> bool {
+        self.ai_reply_instagram_enabled.unwrap_or(self.ai_reply_enabled)
+    }
 }
 
 fn new_profile_id() -> String {
@@ -515,7 +541,7 @@ fn apply_schedule(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>
 
         let name_cr = task_name_comment_responder(&slug);
         delete_task_silent(&name_cr);
-        if profile.ai_reply_enabled && profile.schedule.threads.comment_responder_interval_minutes > 0 {
+        if profile.ai_reply_threads() && profile.schedule.threads.comment_responder_interval_minutes > 0 {
             let script_cr = format!("{project}\\comment-responder.js");
             let tr_cr = build_tr_value(node_exe, &script_cr);
             let interval = profile.schedule.threads.comment_responder_interval_minutes.to_string();
@@ -558,11 +584,11 @@ fn apply_schedule(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>
             log.push(format!("[{} - Instagram Poster @ {time}] {result}", profile.name));
         }
 
-        // Responder IG (trigger + auto-DM + AI) mengikuti toggle AI bersama
-        // dan interval comment responder Threads.
+        // Responder IG (trigger + auto-DM + AI) mengikuti sakelar AI
+        // Instagram sendiri dan interval comment responder Threads.
         let name_resp = task_name_ig_responder(&slug);
         delete_task_silent(&name_resp);
-        if profile.ai_reply_enabled && profile.schedule.threads.comment_responder_interval_minutes > 0 {
+        if profile.ai_reply_instagram() && profile.schedule.threads.comment_responder_interval_minutes > 0 {
             let script_resp = format!("{project}\\ig-responder.js");
             let tr_resp = build_tr_value(node_exe, &script_resp);
             let interval = profile.schedule.threads.comment_responder_interval_minutes.to_string();
@@ -735,15 +761,13 @@ fn queue_base_name(filename: &str, channel: &str) -> String {
     }
 }
 
-// Hitung kelompok antrean + nama kelompok tertua di folder queue efektif.
-fn scan_queue_folder(queue_effective: &str, channel: &str) -> (usize, Option<String>) {
-    let mut oldest_time = std::time::SystemTime::UNIX_EPOCH;
-    let mut oldest_name = String::new();
-    let mut groups = std::collections::HashSet::new();
-    let mut first = true;
-
+// Kelompok antrean terurut dari date modified tertua (urutan tayang),
+// sama seperti urutan yang dipakai script poster.
+fn scan_queue_folder(queue_effective: &str, channel: &str) -> Vec<String> {
+    let mut earliest: std::collections::HashMap<String, std::time::SystemTime> =
+        std::collections::HashMap::new();
     if queue_effective.is_empty() {
-        return (0, None);
+        return Vec::new();
     }
     if let Ok(entries) = fs::read_dir(queue_effective) {
         for entry in entries.flatten() {
@@ -751,21 +775,38 @@ fn scan_queue_folder(queue_effective: &str, channel: &str) -> (usize, Option<Str
                 if meta.is_file() {
                     let filename = entry.file_name().to_string_lossy().to_string();
                     let base_clean = queue_base_name(&filename, channel);
-                    groups.insert(base_clean.clone());
-
                     // Pakai Date modified agar sama persis dengan Windows Explorer
                     let file_time = meta.modified().unwrap_or_else(|_| meta.created().unwrap_or(std::time::SystemTime::now()));
-
-                    if first || file_time < oldest_time {
-                        oldest_time = file_time;
-                        oldest_name = base_clean;
-                        first = false;
+                    let slot = earliest.entry(base_clean).or_insert(file_time);
+                    if file_time < *slot {
+                        *slot = file_time;
                     }
                 }
             }
         }
     }
-    (groups.len(), if oldest_name.is_empty() { None } else { Some(oldest_name) })
+    let mut names: Vec<(String, std::time::SystemTime)> = earliest.into_iter().collect();
+    names.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    names.into_iter().map(|(n, _)| n).collect()
+}
+
+// Semua entri posted-index untuk tab Kalender (terbaru di akhir).
+fn read_posted_entries(project: &str, index_filename: &str) -> Vec<PostedEntry> {
+    let posted_file = format!("{project}\\{index_filename}");
+    if let Ok(content) = fs::read_to_string(&posted_file) {
+        if let Ok(parsed) = serde_json::from_str::<Vec<serde_json::Value>>(&content) {
+            return parsed
+                .iter()
+                .map(|e| PostedEntry {
+                    name: e.get("name").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    post_id: e.get("postId").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    post_type: e.get("type").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    posted_at: e.get("postedAt").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                })
+                .collect();
+        }
+    }
+    Vec::new()
 }
 
 #[tauri::command]
@@ -784,6 +825,10 @@ fn get_dashboard_data(app: tauri::AppHandle, profile_id: String) -> Result<Dashb
         ig_last_post_time: None,
         ig_queue_count: 0,
         ig_next_in_queue: None,
+        queue_threads: Vec::new(),
+        queue_instagram: Vec::new(),
+        posted_threads: Vec::new(),
+        posted_instagram: Vec::new(),
     };
 
     if profile.project_folder.trim().is_empty() {
@@ -796,18 +841,20 @@ fn get_dashboard_data(app: tauri::AppHandle, profile_id: String) -> Result<Dashb
     state.last_post_type = ty;
     state.last_post_time = time;
 
-    let (count, next) = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "threads"), "threads");
-    state.queue_count = count;
-    state.next_in_queue = next;
+    state.queue_threads = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "threads"), "threads");
+    state.queue_count = state.queue_threads.len();
+    state.next_in_queue = state.queue_threads.first().cloned();
+    state.posted_threads = read_posted_entries(project, "posted-index.json");
 
     let (id, ty, time) = read_last_posted(project, "ig-posted-index.json");
     state.ig_last_post_id = id;
     state.ig_last_post_type = ty;
     state.ig_last_post_time = time;
 
-    let (count, next) = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "instagram"), "instagram");
-    state.ig_queue_count = count;
-    state.ig_next_in_queue = next;
+    state.queue_instagram = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "instagram"), "instagram");
+    state.ig_queue_count = state.queue_instagram.len();
+    state.ig_next_in_queue = state.queue_instagram.first().cloned();
+    state.posted_instagram = read_posted_entries(project, "ig-posted-index.json");
 
     Ok(state)
 }
