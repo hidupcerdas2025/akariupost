@@ -1,0 +1,42 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    runs-on: windows-latest
+
+    steps:
+      - name: 1. Mengambil kode
+        uses: actions/checkout@v4
+
+      - name: 2. Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 3. Install Dependensi Web (Frontend)
+        run: npm install
+
+      - name: 4. Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 5. Siapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: python tools/make_icon.py
+
+      - name: 6. Merakit Aplikasi
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: build-${{ github.run_id }}
+          releaseName: 'AkariuPost Windows'
+          releaseDraft: false
+          prerelease: false
