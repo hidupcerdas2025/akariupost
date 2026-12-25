@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.1.0 (TAHAP 1: THREADS)
+            AKARIUPOST v0.2.0 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -28,25 +28,46 @@ A. THREADS API
       ⚠️ PENTING: Ini BEDA dengan "App ID" (ID Aplikasi yang anda buat di Meta). Jangan sampai tertukar! Dapatkan User ID ini dari Graph API Explorer Meta.
    2. Threads Access Token: Long-Lived Token dari Meta (Di-refresh otomatis tiap minggu).
 
-B. CLOUDFLARE R2 (Untuk Hosting Gambar/Video Sementara)
+B. INSTAGRAM API (Instagram Login, tanpa Facebook Page)
+   1. Akun Instagram harus Professional (Business/Creator).
+   2. Di developers.facebook.com, buat/pakai aplikasi dengan use case
+      "Instagram API" jalur Instagram Login, tambahkan akun sebagai
+      Instagram Tester dan terima undangannya di aplikasi Instagram
+      (Settings -> Website permissions).
+   3. Izin yang dibutuhkan: instagram_business_basic,
+      instagram_business_content_publish, dan untuk responder
+      instagram_business_manage_comments + instagram_business_manage_messages.
+   4. Generate token dari menu "Generate access tokens" di use case
+      tersebut. Token long-lived 60 hari, di-refresh otomatis tiap minggu.
+   5. Instagram User ID: angka ID akun (bukan username, bukan App ID).
+      Tombol "Cek Token" di aplikasi menampilkan ID yang benar.
+   6. Bahan masuk subfolder queue/instagram. Penamaan:
+      - nama_feed.txt + nama_feed.jpg      (feed 1 gambar, JPEG wajib)
+      - nama_feed.txt + nama_feed_slide1.jpg + nama_feed_slide2.jpg (carousel)
+      - nama_reels.txt + nama_reels.mp4    (reels, video vertikal)
+      - nama_story.txt + nama_story.jpg/mp4 (story, tanpa caption)
+      - nama_feed_link.txt                 (link affiliate untuk auto-DM)
+      PNG DITOLAK API Instagram, konversi dulu ke .jpg.
+
+C. CLOUDFLARE R2 (Untuk Hosting Gambar/Video Sementara)
    1. Account ID: Dari dashboard Cloudflare -> R2 -> Kanan atas.
    2. Access Key ID & Secret Access Key: Dari menu "Manage R2 API Tokens".
    3. Nama Bucket: Nama wadah yang Anda buat (misal: "threads-media").
    4. Public URL Base: URL subdomain R2.dev (misal: https://pub-xxx.r2.dev).
 
-C. GEMINI API KEY (Untuk Balasan AI)
+D. GEMINI API KEY (Untuk Balasan AI)
    1. Dapatkan gratis dari: https://aistudio.google.com/app/apikey
    2. Bisa isi lebih dari 1 key. Jika key pertama limit, otomatis pakai key kedua.
 
 ---------------------------------------------------------
 BAGIAN 2: PERSIAPAN FOLDER & PROGRAM
 ---------------------------------------------------------
-1. Folder Queue  : Akar wadah bahan. Bahan Threads masuk subfolder
-   "threads" di dalamnya (dibuat otomatis oleh Setup Otomatis, bersama
-   subfolder "instagram" dan "facebook" untuk tahap berikutnya).
-   Bila subfolder "threads" tidak ada, akar queue yang dibaca.
+1. Folder Queue  : Akar wadah bahan. Bahan masuk subfolder per platform:
+   "threads" untuk Threads, "instagram" untuk Instagram (dibuat otomatis
+   oleh Setup Otomatis, bersama subfolder "facebook" untuk tahap 3).
+   Bila subfolder platform tidak ada, akar queue yang dibaca.
 2. Folder Posted : Akar arsip file yang SUKSES tayang (subfolder sama).
-Catatan: channel Instagram dan Facebook Halaman belum aktif di tahap 1.
+Catatan: channel Facebook Halaman belum aktif (tahap 3).
 3. Path node.exe : Klik tombol "Deteksi Otomatis".
 4. Folder Proyek : Buat folder khusus (Misal: C:\\BotThreads). 
 WAJIB: Klik tombol "⚡ Setup Otomatis" setelah Folder Proyek dipilih.
@@ -99,7 +120,10 @@ B. POST NON-JUALAN (Konten Umum)
 BAGIAN 5: MENGATUR JADWAL & MENGAKTIFKAN BOT
 ---------------------------------------------------------
 - Format Jam: Wajib 24 Jam (Contoh: 07:00, 14:30).
-- Klik tombol Hijau "▶ Aktifkan Bot (Simpan & Terapkan)" agar jadwal jalan di latar belakang.
+- Klik tombol Ungu "▶ Aktifkan Bot (Simpan & Terapkan)" agar jadwal jalan di latar belakang.
+  Tombol ini memasang jadwal semua channel yang AKTIF (Threads + Instagram)
+  dan mencabut jadwal channel yang NONAKTIF.
+- Tombol "Cek Token" memeriksa token masih hidup atau tidak tanpa posting.
 - Klik tombol Merah "⏹ Matikan Bot (OFF)" jika ingin menyetop seluruh operasi bot sementara.
 
 ---------------------------------------------------------
@@ -150,6 +174,18 @@ interface DashboardState {
   last_post_time: string | null;
   queue_count: number;
   next_in_queue: string | null;
+  ig_last_post_id: string | null;
+  ig_last_post_type: string | null;
+  ig_last_post_time: string | null;
+  ig_queue_count: number;
+  ig_next_in_queue: string | null;
+}
+
+interface TokenCheckResult {
+  ok: boolean;
+  username: string | null;
+  user_id: string | null;
+  message: string;
 }
 
 const EMPTY_CONFIG: Profile = {
@@ -163,7 +199,7 @@ const EMPTY_CONFIG: Profile = {
   gemini_api_keys: [""], ai_reply_enabled: false, queue_folder: "", posted_folder: "", node_exe_path: "", project_folder: "",
   schedule: {
     threads: { poster_times: ["07:00"], reply_checker_interval_minutes: 5, comment_responder_interval_minutes: 15, refresh_token_day: "MON", refresh_token_time: "03:00" },
-    instagram: { poster_times: [], refresh_token_day: "MON", refresh_token_time: "03:00" },
+    instagram: { poster_times: ["08:00"], refresh_token_day: "MON", refresh_token_time: "03:30" },
     facebook: { poster_times: [], refresh_token_day: "", refresh_token_time: "" },
   },
   ai_style_preset: "ramah_sopan", ai_max_sentences: 2, ai_custom_instruction: "",
@@ -193,7 +229,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.1.0";
+const APP_BUILD = "akariupost-v0.2.0";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -235,6 +271,8 @@ export default function App() {
   const [showNewProfileForm, setShowNewProfileForm] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tokenCheck, setTokenCheck] = useState<{ threads: string; instagram: string }>({ threads: "", instagram: "" });
+  const [checkingToken, setCheckingToken] = useState<string>("");
 
   function normalizeProfile(loaded: Profile): Profile {
     if (!loaded.gemini_api_keys || loaded.gemini_api_keys.length === 0) loaded.gemini_api_keys = [""];
@@ -247,6 +285,9 @@ export default function App() {
     if (!loaded.schedule.instagram) loaded.schedule.instagram = EMPTY_CONFIG.schedule.instagram;
     if (!loaded.schedule.facebook) loaded.schedule.facebook = EMPTY_CONFIG.schedule.facebook;
     if (!loaded.schedule.threads.poster_times || loaded.schedule.threads.poster_times.length === 0) loaded.schedule.threads.poster_times = ["07:00"];
+    if (!loaded.schedule.instagram.poster_times || loaded.schedule.instagram.poster_times.length === 0) loaded.schedule.instagram.poster_times = ["08:00"];
+    if (!loaded.schedule.instagram.refresh_token_day) loaded.schedule.instagram.refresh_token_day = "MON";
+    if (!loaded.schedule.instagram.refresh_token_time) loaded.schedule.instagram.refresh_token_time = "03:30";
     return loaded;
   }
 
@@ -327,7 +368,11 @@ export default function App() {
     return {
       ...config,
       gemini_api_keys: config.gemini_api_keys.filter((k) => k.trim() !== ""),
-      schedule: { ...config.schedule, threads: { ...config.schedule.threads, poster_times: config.schedule.threads.poster_times.filter((t) => t.trim() !== "") } },
+      schedule: {
+        ...config.schedule,
+        threads: { ...config.schedule.threads, poster_times: config.schedule.threads.poster_times.filter((t) => t.trim() !== "") },
+        instagram: { ...config.schedule.instagram, poster_times: config.schedule.instagram.poster_times.filter((t) => t.trim() !== "") },
+      },
     };
   }
 
@@ -383,6 +428,21 @@ export default function App() {
     } catch (err) { setStatus(`${err}`); }
   }
 
+  async function handleCheckToken(channel: "threads" | "instagram") {
+    const token = channel === "threads" ? config.channels.threads.access_token : config.channels.instagram.access_token;
+    setCheckingToken(channel);
+    setTokenCheck((prev) => ({ ...prev, [channel]: "Mengecek..." }));
+    try {
+      const result = await invoke<TokenCheckResult>("check_token", { channel, accessToken: token, nodeExePath: config.node_exe_path });
+      const idInfo = result.ok && result.user_id ? ` User ID: ${result.user_id}` : "";
+      setTokenCheck((prev) => ({ ...prev, [channel]: `${result.ok ? "✅" : "❌"} ${result.message}${idInfo}` }));
+    } catch (err) {
+      setTokenCheck((prev) => ({ ...prev, [channel]: `❌ ${err}` }));
+    } finally {
+      setCheckingToken("");
+    }
+  }
+
   async function pickFolder(target: "queue_folder" | "posted_folder" | "project_folder") {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected === "string") setConfig((prev) => ({ ...prev, [target]: selected }));
@@ -406,8 +466,8 @@ export default function App() {
           </button>
           
           <div className="status-indicator">
-            <span className={`status-dot ${config.channels.threads.access_token && config.node_exe_path && config.project_folder ? "active" : ""}`} />
-            {config.channels.threads.access_token && config.node_exe_path && config.project_folder ? "Siap Jalan" : "Belum Lengkap"}
+            <span className={`status-dot ${((config.channels.threads.enabled && config.channels.threads.access_token) || (config.channels.instagram.enabled && config.channels.instagram.access_token)) && config.node_exe_path && config.project_folder ? "active" : ""}`} />
+            {((config.channels.threads.enabled && config.channels.threads.access_token) || (config.channels.instagram.enabled && config.channels.instagram.access_token)) && config.node_exe_path && config.project_folder ? "Siap Jalan" : "Belum Lengkap"}
           </div>
         </div>
       </div>
@@ -441,6 +501,39 @@ export default function App() {
                   Jam: <span style={{color: "#86efac"}}>{getNextScheduleInfo(config.schedule.threads.poster_times)}</span>
                 </>
               ) : "Antrean kosong, mohon isi Queue"}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* DASHBOARD INSTAGRAM */}
+      <div className="dashboard-panel">
+        <div className="dash-header">
+          Monitoring Instagram <div className="live-badge"><span className="live-dot"></span> REAL-TIME</div>
+        </div>
+        <div className="dash-grid">
+          <div className="dash-box">
+            <div className="dash-title">Terakhir Tayang</div>
+            <div className="dash-text">
+              {dashboard?.ig_last_post_id ? (
+                <>
+                  <span className="dash-highlight">ID: {dashboard.ig_last_post_id}</span>
+                  Tipe: {dashboard.ig_last_post_type === "jualan" ? "🛒 Jualan" : "💬 Umum"}<br/>
+                  Pada: {formatReadableDate(dashboard.ig_last_post_time || "")}
+                </>
+              ) : "Belum ada post tayang"}
+            </div>
+          </div>
+          <div className="dash-box">
+            <div className="dash-title">Antrean Selanjutnya</div>
+            <div className="dash-text">
+              {dashboard?.ig_queue_count && dashboard.ig_queue_count > 0 ? (
+                <>
+                  <span className="dash-highlight">Ada {dashboard.ig_queue_count} konten antre</span>
+                  Target: "{dashboard.ig_next_in_queue}"<br/>
+                  Jam: <span style={{color: "#86efac"}}>{config.channels.instagram.enabled ? getNextScheduleInfo(config.schedule.instagram.poster_times) : "Channel nonaktif"}</span>
+                </>
+              ) : "Antrean kosong, mohon isi Queue/instagram"}
             </div>
           </div>
         </div>
@@ -489,14 +582,33 @@ export default function App() {
         <input type="text" value={config.channels.threads.user_id} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, threads: { ...config.channels.threads, user_id: e.target.value } } })} />
         <label className="field-label">Threads Access Token</label>
         <input type="password" value={config.channels.threads.access_token} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, threads: { ...config.channels.threads, access_token: e.target.value } } })} />
+        <div className="key-input-group" style={{ marginTop: 8 }}>
+          <button type="button" onClick={() => handleCheckToken("threads")} disabled={checkingToken !== ""}>
+            {checkingToken === "threads" ? "Mengecek..." : "🔍 Cek Token Threads"}
+          </button>
+        </div>
+        {tokenCheck.threads && <p className="hint" style={{ marginTop: 6 }}>{tokenCheck.threads}</p>}
       </section>
 
       <section>
-        <h2>Channel Instagram <span className="hint">(tahap 2 — belum aktif)</span></h2>
-        <label className="field-label">Instagram User ID</label>
-        <input type="text" disabled value={config.channels.instagram.user_id} placeholder="Belum aktif" />
-        <label className="field-label">Instagram Access Token</label>
-        <input type="password" disabled value={config.channels.instagram.access_token} placeholder="Belum aktif" />
+        <h2>Channel Instagram</h2>
+        <label className="toggle-row">
+          <input type="checkbox" checked={config.channels.instagram.enabled} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, instagram: { ...config.channels.instagram, enabled: e.target.checked } } })} />
+          <span>{config.channels.instagram.enabled ? "AKTIF" : "NONAKTIF"}</span>
+        </label>
+        <label className="field-label" style={{ marginTop: 12 }}>Instagram User ID</label>
+        <input type="text" value={config.channels.instagram.user_id} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, instagram: { ...config.channels.instagram, user_id: e.target.value } } })} />
+        <label className="field-label">Instagram Access Token (Instagram Login)</label>
+        <input type="password" value={config.channels.instagram.access_token} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, instagram: { ...config.channels.instagram, access_token: e.target.value } } })} />
+        <div className="key-input-group" style={{ marginTop: 8 }}>
+          <button type="button" onClick={() => handleCheckToken("instagram")} disabled={checkingToken !== ""}>
+            {checkingToken === "instagram" ? "Mengecek..." : "🔍 Cek Token Instagram"}
+          </button>
+        </div>
+        {tokenCheck.instagram && <p className="hint" style={{ marginTop: 6 }}>{tokenCheck.instagram}</p>}
+        <span className="hint" style={{ marginTop: 6 }}>
+          Bahan masuk subfolder queue/instagram: nama_feed.jpg (JPEG, PNG ditolak), nama_feed_slide1.jpg (carousel), nama_reels.mp4, nama_story.jpg/mp4, nama_feed_link.txt untuk auto-DM.
+        </span>
       </section>
 
       <section>
@@ -617,6 +729,38 @@ export default function App() {
           <input type="text" maxLength={5} placeholder="03:00" value={config.schedule.threads.refresh_token_time} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, refresh_token_time: e.target.value } } })} />
         </div>
 
+      </section>
+
+      <section>
+        <h2>Jadwal Instagram (Windows Task Scheduler)</h2>
+        <label className="field-label">Jam Posting (Format 24 Jam)</label>
+        {config.schedule.instagram.poster_times.map((time, index) => (
+          <div className="key-input-group" key={index} style={{ marginBottom: 6 }}>
+            <input type="text" maxLength={5} placeholder="08:30" value={time} onChange={(e) => {
+              const arr = [...config.schedule.instagram.poster_times]; arr[index] = e.target.value; setConfig({ ...config, schedule: { ...config.schedule, instagram: { ...config.schedule.instagram, poster_times: arr } } });
+            }} />
+            {config.schedule.instagram.poster_times.length > 1 && (
+              <button type="button" className="btn-remove" onClick={() => {
+                const arr = config.schedule.instagram.poster_times.filter((_, i) => i !== index); setConfig({ ...config, schedule: { ...config.schedule, instagram: { ...config.schedule.instagram, poster_times: arr.length > 0 ? arr : ["08:00"] } } });
+              }}>✕</button>
+            )}
+          </div>
+        ))}
+        <button type="button" className="btn-add" onClick={() => setConfig({ ...config, schedule: { ...config.schedule, instagram: { ...config.schedule.instagram, poster_times: [...config.schedule.instagram.poster_times, "19:00"] } } })}>+ Tambah Jam</button>
+
+        <label className="field-label" style={{ marginTop: 16 }}>Refresh Token Instagram (Hari & Jam)</label>
+        <ChoiceButtons options={HARI_OPTIONS} value={config.schedule.instagram.refresh_token_day} onChange={(v) => setConfig({ ...config, schedule: { ...config.schedule, instagram: { ...config.schedule.instagram, refresh_token_day: v } } })} />
+        <div className="key-input-group" style={{ marginTop: 8 }}>
+          <input type="text" maxLength={5} placeholder="03:30" value={config.schedule.instagram.refresh_token_time} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, instagram: { ...config.schedule.instagram, refresh_token_time: e.target.value } } })} />
+        </div>
+        <span className="hint" style={{ marginTop: 6 }}>
+          Bedakan jam refresh dari Threads agar .env tidak ditulis bersamaan. Responder Instagram (trigger, auto-DM, AI) mengikuti sakelar Balasan Komentar Otomatis dan interval Comment Responder Threads.
+        </span>
+      </section>
+
+      <section>
+        <h2>Aktifkan / Matikan Bot</h2>
+        <span className="hint">Memasang jadwal semua channel yang AKTIF dan mencabut jadwal channel yang NONAKTIF.</span>
         {/* TOMBOL ON & OFF */}
         <div style={{ display: "flex", gap: "10px", marginTop: "16px" }}>
           <button type="button" className="btn-save" style={{ flex: 2 }} onClick={handleApplySchedule} disabled={applying}>
