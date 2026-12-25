@@ -303,11 +303,21 @@ async function waitUntilFinished(containerId) {
 }
 
 async function publishContainer(containerId) {
-  const res = await axios.post(`${API_BASE}/${IG_USER_ID}/media_publish`, null, {
-    params: { creation_id: containerId, access_token: IG_ACCESS_TOKEN },
-    timeout: HTTP_TIMEOUT_MS,
-  });
-  return res.data.id;
+  // Meta kadang tetap menjawab 9007 sesaat sesudah status FINISHED; coba lagi beberapa kali.
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      const res = await axios.post(`${API_BASE}/${IG_USER_ID}/media_publish`, null, {
+        params: { creation_id: containerId, access_token: IG_ACCESS_TOKEN },
+        timeout: HTTP_TIMEOUT_MS,
+      });
+      return res.data.id;
+    } catch (err) {
+      const code = err.response?.data?.error?.code;
+      if (code !== 9007 || attempt === 6) throw err;
+      log(`Media belum siap diterbitkan (9007), menunggu 10 detik lalu coba lagi (${attempt}/6)...`);
+      await sleep(10000);
+    }
+  }
 }
 
 // ====================================================
@@ -333,11 +343,10 @@ async function postToInstagram({ type, text, slides }) {
       const isVideo = VIDEO_EXTS.includes(s.ext);
 
       const cid = await createContainer({ type, mediaUrl: uploaded.url, isVideo, text });
-      
-      // Video butuh waktu diproses server Meta
-      if (isVideo || type === 'reels' || type === 'story') {
-        await waitUntilFinished(cid);
-      }
+
+      // Semua media (termasuk foto feed) butuh waktu diproses server Meta;
+      // publish sebelum FINISHED ditolak dengan error 9007 "Media ID is not available".
+      await waitUntilFinished(cid);
       return await publishContainer(cid);
     }
 
@@ -361,6 +370,7 @@ async function postToInstagram({ type, text, slides }) {
     }
 
     const cid = await createContainer({ type, text, childrenIds });
+    await waitUntilFinished(cid);
     return await publishContainer(cid);
 
   } finally {
