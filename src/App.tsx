@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.2.0 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.3.0 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -156,6 +156,8 @@ interface Profile {
   r2: { account_id: string; access_key_id: string; secret_access_key: string; bucket_name: string; public_url_base: string; };
   gemini_api_keys: string[];
   ai_reply_enabled: boolean;
+  ai_reply_threads_enabled: boolean | null;
+  ai_reply_instagram_enabled: boolean | null;
   queue_folder: string;
   posted_folder: string;
   node_exe_path: string;
@@ -179,6 +181,17 @@ interface DashboardState {
   ig_last_post_time: string | null;
   ig_queue_count: number;
   ig_next_in_queue: string | null;
+  queue_threads: string[];
+  queue_instagram: string[];
+  posted_threads: PostedEntry[];
+  posted_instagram: PostedEntry[];
+}
+
+interface PostedEntry {
+  name: string | null;
+  post_id: string | null;
+  post_type: string | null;
+  posted_at: string | null;
 }
 
 interface TokenCheckResult {
@@ -196,7 +209,7 @@ const EMPTY_CONFIG: Profile = {
     facebook: { enabled: false, page_id: "", page_access_token: "" },
   },
   r2: { account_id: "", access_key_id: "", secret_access_key: "", bucket_name: "", public_url_base: "" },
-  gemini_api_keys: [""], ai_reply_enabled: false, queue_folder: "", posted_folder: "", node_exe_path: "", project_folder: "",
+  gemini_api_keys: [""], ai_reply_enabled: false, ai_reply_threads_enabled: null, ai_reply_instagram_enabled: null, queue_folder: "", posted_folder: "", node_exe_path: "", project_folder: "",
   schedule: {
     threads: { poster_times: ["07:00"], reply_checker_interval_minutes: 5, comment_responder_interval_minutes: 15, refresh_token_day: "MON", refresh_token_time: "03:00" },
     instagram: { poster_times: ["08:00"], refresh_token_day: "MON", refresh_token_time: "03:30" },
@@ -229,7 +242,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.2.0";
+const APP_BUILD = "akariupost-v0.3.0";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -253,6 +266,46 @@ function formatReadableDate(isoString: string) {
   } catch { return isoString; }
 }
 
+// Warna khas tiap platform, dipakai di tab Kalender dan judul section.
+const PLATFORM_META = {
+  threads: { label: "Threads", className: "platform-threads" },
+  instagram: { label: "Instagram", className: "platform-instagram" },
+  facebook: { label: "Facebook", className: "platform-facebook" },
+} as const;
+type PlatformKey = keyof typeof PLATFORM_META;
+
+interface CalendarItem {
+  platform: PlatformKey;
+  name: string;
+  when: Date;
+  status: "antre" | "tayang";
+}
+
+// Proyeksikan antrean ke slot jam posting berikutnya (satu konten per slot).
+function projectQueue(names: string[], times: string[], platform: PlatformKey): CalendarItem[] {
+  const slots = [...times].filter((t) => /^\d{1,2}:\d{2}$/.test(t)).sort();
+  if (slots.length === 0) return [];
+  const items: CalendarItem[] = [];
+  const now = new Date();
+  let dayOffset = 0;
+  let slotIdx = 0;
+  const slotDate = (offset: number, t: string) => {
+    const [h, m] = t.split(":").map(Number);
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, h, m);
+    return d;
+  };
+  while (slotDate(dayOffset, slots[slotIdx]) <= now) {
+    slotIdx++;
+    if (slotIdx >= slots.length) { slotIdx = 0; dayOffset++; }
+  }
+  for (const name of names) {
+    items.push({ platform, name, when: slotDate(dayOffset, slots[slotIdx]), status: "antre" });
+    slotIdx++;
+    if (slotIdx >= slots.length) { slotIdx = 0; dayOffset++; }
+  }
+  return items;
+}
+
 export default function App() {
   const [config, setConfig] = useState<Profile>(EMPTY_CONFIG);
   const [profileList, setProfileList] = useState<ProfileSummary[]>([]);
@@ -260,6 +313,7 @@ export default function App() {
   
   // STATE BARU UNTUK MANUAL BOOK MODAL
   const [showManual, setShowManual] = useState(false);
+  const [activeTab, setActiveTab] = useState<"pengaturan" | "kalender">("pengaturan");
   
   const [status, setStatus] = useState("");
   const [scheduleLog, setScheduleLog] = useState<string[]>([]);
@@ -288,6 +342,9 @@ export default function App() {
     if (!loaded.schedule.instagram.poster_times || loaded.schedule.instagram.poster_times.length === 0) loaded.schedule.instagram.poster_times = ["08:00"];
     if (!loaded.schedule.instagram.refresh_token_day) loaded.schedule.instagram.refresh_token_day = "MON";
     if (!loaded.schedule.instagram.refresh_token_time) loaded.schedule.instagram.refresh_token_time = "03:30";
+    // Profil lama: sakelar per platform mengikuti sakelar bersama.
+    if (loaded.ai_reply_threads_enabled === null || loaded.ai_reply_threads_enabled === undefined) loaded.ai_reply_threads_enabled = !!loaded.ai_reply_enabled;
+    if (loaded.ai_reply_instagram_enabled === null || loaded.ai_reply_instagram_enabled === undefined) loaded.ai_reply_instagram_enabled = !!loaded.ai_reply_enabled;
     return loaded;
   }
 
@@ -473,8 +530,55 @@ export default function App() {
       </div>
       <p className="subtitle">Pengaturan kredensial & jadwal · build {APP_BUILD}</p>
 
+      <div className="tab-bar">
+        <button type="button" className={`tab-btn ${activeTab === "pengaturan" ? "active" : ""}`} onClick={() => setActiveTab("pengaturan")}>⚙️ Pengaturan</button>
+        <button type="button" className={`tab-btn ${activeTab === "kalender" ? "active" : ""}`} onClick={() => setActiveTab("kalender")}>📅 Kalender</button>
+      </div>
+
+      {activeTab === "kalender" && (() => {
+        const items: CalendarItem[] = [
+          ...(config.channels.threads.enabled ? projectQueue(dashboard?.queue_threads || [], config.schedule.threads.poster_times, "threads") : []),
+          ...(config.channels.instagram.enabled ? projectQueue(dashboard?.queue_instagram || [], config.schedule.instagram.poster_times, "instagram") : []),
+          ...(dashboard?.posted_threads || []).filter((e) => e.posted_at).map((e) => ({ platform: "threads" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
+          ...(dashboard?.posted_instagram || []).filter((e) => e.posted_at).map((e) => ({ platform: "instagram" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
+        ].sort((a, b) => a.when.getTime() - b.when.getTime());
+        const groups = new Map<string, CalendarItem[]>();
+        for (const it of items) {
+          const key = it.when.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key)!.push(it);
+        }
+        return (
+          <section>
+            <h2>Kalender Posting</h2>
+            <div className="calendar-legend">
+              {(Object.keys(PLATFORM_META) as PlatformKey[]).map((k) => (
+                <span key={k} className={`calendar-chip ${PLATFORM_META[k].className}`}>{PLATFORM_META[k].label}</span>
+              ))}
+              <span className="hint">Antrean diproyeksikan ke slot jam posting berikutnya, satu konten per slot.</span>
+            </div>
+            {items.length === 0 && <p className="hint">Belum ada antrean atau riwayat tayang. Isi folder queue/threads atau queue/instagram, lalu aktifkan bot.</p>}
+            {[...groups.entries()].map(([day, dayItems]) => (
+              <div key={day} className="calendar-day">
+                <div className="calendar-day-title">{day}</div>
+                {dayItems.map((it, i) => (
+                  <div key={i} className={`calendar-row ${PLATFORM_META[it.platform].className} ${it.status === "tayang" ? "is-posted" : ""}`}>
+                    <span className="calendar-time">{it.when.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</span>
+                    <span className={`calendar-chip ${PLATFORM_META[it.platform].className}`}>{PLATFORM_META[it.platform].label}</span>
+                    <span className="calendar-name">{it.name}</span>
+                    <span className="calendar-status">{it.status === "tayang" ? "✅ Tayang" : "🕐 Antre"}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </section>
+        );
+      })()}
+
+      {activeTab === "pengaturan" && (<>
+
       {/* DASHBOARD LIVE PANEL */}
-      <div className="dashboard-panel">
+      <div className="dashboard-panel platform-threads">
         <div className="dash-header">
           Monitoring Threads <div className="live-badge"><span className="live-dot"></span> REAL-TIME</div>
         </div>
@@ -507,7 +611,7 @@ export default function App() {
       </div>
 
       {/* DASHBOARD INSTAGRAM */}
-      <div className="dashboard-panel">
+      <div className="dashboard-panel platform-instagram">
         <div className="dash-header">
           Monitoring Instagram <div className="live-badge"><span className="live-dot"></span> REAL-TIME</div>
         </div>
@@ -572,7 +676,7 @@ export default function App() {
         <input type="text" value={config.name} onChange={(e) => setConfig({ ...config, name: e.target.value })} />
       </section>
 
-      <section>
+      <section className="platform-threads">
         <h2>Channel Threads</h2>
         <label className="toggle-row">
           <input type="checkbox" checked={config.channels.threads.enabled} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, threads: { ...config.channels.threads, enabled: e.target.checked } } })} />
@@ -590,7 +694,7 @@ export default function App() {
         {tokenCheck.threads && <p className="hint" style={{ marginTop: 6 }}>{tokenCheck.threads}</p>}
       </section>
 
-      <section>
+      <section className="platform-instagram">
         <h2>Channel Instagram</h2>
         <label className="toggle-row">
           <input type="checkbox" checked={config.channels.instagram.enabled} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, instagram: { ...config.channels.instagram, enabled: e.target.checked } } })} />
@@ -611,7 +715,7 @@ export default function App() {
         </span>
       </section>
 
-      <section>
+      <section className="platform-facebook">
         <h2>Channel Facebook Halaman <span className="hint">(tahap 3 — belum aktif)</span></h2>
         <label className="field-label">Facebook Page ID</label>
         <input type="text" disabled value={config.channels.facebook.page_id} placeholder="Belum aktif" />
@@ -655,11 +759,16 @@ export default function App() {
 
       <section>
         <h2>Balasan Komentar Otomatis (AI)</h2>
-        <label className="toggle-row">
-          <input type="checkbox" checked={config.ai_reply_enabled} onChange={(e) => setConfig({ ...config, ai_reply_enabled: e.target.checked })} />
-          <span>{config.ai_reply_enabled ? "AKTIF" : "NONAKTIF"}</span>
+        <span className="hint">Sakelar terpisah per platform. Gaya bahasa di bawah dipakai bersama.</span>
+        <label className="toggle-row platform-threads" style={{ marginTop: 10 }}>
+          <input type="checkbox" checked={!!config.ai_reply_threads_enabled} onChange={(e) => setConfig({ ...config, ai_reply_threads_enabled: e.target.checked, ai_reply_enabled: e.target.checked || !!config.ai_reply_instagram_enabled })} />
+          <span>Threads: {config.ai_reply_threads_enabled ? "AKTIF" : "NONAKTIF"}</span>
         </label>
-        {config.ai_reply_enabled && (
+        <label className="toggle-row platform-instagram" style={{ marginTop: 8 }}>
+          <input type="checkbox" checked={!!config.ai_reply_instagram_enabled} onChange={(e) => setConfig({ ...config, ai_reply_instagram_enabled: e.target.checked, ai_reply_enabled: e.target.checked || !!config.ai_reply_threads_enabled })} />
+          <span>Instagram: {config.ai_reply_instagram_enabled ? "AKTIF" : "NONAKTIF"}</span>
+        </label>
+        {(config.ai_reply_threads_enabled || config.ai_reply_instagram_enabled) && (
           <>
             <label className="field-label" style={{ marginTop: 16 }}>Gaya Bahasa</label>
             <ChoiceButtons options={STYLE_PRESET_OPTIONS} value={config.ai_style_preset} onChange={(v) => setConfig({ ...config, ai_style_preset: v })} />
@@ -700,7 +809,7 @@ export default function App() {
         {setupLog.length > 0 && <div className="log-box">{setupLog.map((l, i) => <div key={i} className={l.includes("GAGAL") ? "log-fail" : "log-ok"}>{l}</div>)}</div>}
       </section>
 
-      <section>
+      <section className="platform-threads">
         <h2>Jadwal Threads (Windows Task Scheduler)</h2>
         <label className="field-label">Jam Posting (Format 24 Jam)</label>
         {config.schedule.threads.poster_times.map((time, index) => (
@@ -721,7 +830,7 @@ export default function App() {
         <input type="number" min={1} value={config.schedule.threads.reply_checker_interval_minutes} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, reply_checker_interval_minutes: Number(e.target.value) } } })} />
 
         <label className="field-label">Interval Comment Responder (menit)</label>
-        <input type="number" min={1} disabled={!config.ai_reply_enabled} value={config.schedule.threads.comment_responder_interval_minutes} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, comment_responder_interval_minutes: Number(e.target.value) } } })} />
+        <input type="number" min={1} disabled={!config.ai_reply_threads_enabled && !config.ai_reply_instagram_enabled} value={config.schedule.threads.comment_responder_interval_minutes} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, comment_responder_interval_minutes: Number(e.target.value) } } })} />
 
         <label className="field-label">Refresh Token (Hari & Jam)</label>
         <ChoiceButtons options={HARI_OPTIONS} value={config.schedule.threads.refresh_token_day} onChange={(v) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, refresh_token_day: v } } })} />
@@ -731,7 +840,7 @@ export default function App() {
 
       </section>
 
-      <section>
+      <section className="platform-instagram">
         <h2>Jadwal Instagram (Windows Task Scheduler)</h2>
         <label className="field-label">Jam Posting (Format 24 Jam)</label>
         {config.schedule.instagram.poster_times.map((time, index) => (
@@ -754,7 +863,7 @@ export default function App() {
           <input type="text" maxLength={5} placeholder="03:30" value={config.schedule.instagram.refresh_token_time} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, instagram: { ...config.schedule.instagram, refresh_token_time: e.target.value } } })} />
         </div>
         <span className="hint" style={{ marginTop: 6 }}>
-          Bedakan jam refresh dari Threads agar .env tidak ditulis bersamaan. Responder Instagram (trigger, auto-DM, AI) mengikuti sakelar Balasan Komentar Otomatis dan interval Comment Responder Threads.
+          Bedakan jam refresh dari Threads agar .env tidak ditulis bersamaan. Responder Instagram (trigger, auto-DM, AI) mengikuti sakelar Balasan Komentar Instagram dan interval Comment Responder.
         </span>
       </section>
 
@@ -777,6 +886,8 @@ export default function App() {
 
       <button type="button" className="btn-save" onClick={handleSave}>Simpan Pengaturan Saja</button>
       {status && <p className="status">{status}</p>}
+
+      </>)}
 
       {/* ==================================================== */}
       {/* MODAL MANUAL BOOK */}
