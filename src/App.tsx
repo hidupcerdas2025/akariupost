@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.3.6 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.4.0 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -247,6 +247,14 @@ interface PostedEntry {
   posted_at: string | null;
 }
 
+interface ThreadsPostItem {
+  id: string;
+  username: string | null;
+  text: string | null;
+  permalink: string | null;
+  timestamp: string | null;
+}
+
 interface TokenCheckResult {
   ok: boolean;
   username: string | null;
@@ -295,7 +303,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.3.6";
+const APP_BUILD = "akariupost-v0.4.0";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -366,10 +374,19 @@ export default function App() {
   
   // STATE BARU UNTUK MANUAL BOOK MODAL
   const [showManual, setShowManual] = useState(false);
-  const [activeTab, setActiveTab] = useState<"pengaturan" | "kalender">("pengaturan");
+  const [activeTab, setActiveTab] = useState<"pengaturan" | "kalender" | "interaksi">("pengaturan");
   const [theme, setTheme] = useState<"dark" | "light">(() => (localStorage.getItem("akariupost-theme") === "light" ? "light" : "dark"));
   const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [calSelected, setCalSelected] = useState<string>(() => new Date().toDateString());
+  const [interaksiKeyword, setInteraksiKeyword] = useState("");
+  const [interaksiManualId, setInteraksiManualId] = useState("");
+  const [interaksiPosts, setInteraksiPosts] = useState<ThreadsPostItem[]>([]);
+  const [interaksiDrafts, setInteraksiDrafts] = useState<Record<string, string>>({});
+  const [interaksiBusy, setInteraksiBusy] = useState(false);
+  const [interaksiStatus, setInteraksiStatus] = useState("");
+  const [interaksiDone, setInteraksiDone] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("akariupost-interaksi-done") || "[]"); } catch { return []; }
+  });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("akariupost-theme", theme);
@@ -567,6 +584,65 @@ export default function App() {
 
   if (loading) return <div className="container">Memuat pengaturan...</div>;
 
+
+  const handleInteraksiSearch = async () => {
+    setInteraksiBusy(true); setInteraksiStatus("Mencari postingan...");
+    try {
+      const posts = await invoke<ThreadsPostItem[]>("threads_keyword_search", {
+        accessToken: config.channels.threads.access_token,
+        nodeExePath: config.node_exe_path,
+        keyword: interaksiKeyword,
+      });
+      const fresh = posts.filter((p) => !interaksiDone.includes(p.id));
+      setInteraksiPosts(fresh);
+      setInteraksiStatus(fresh.length === 0
+        ? "Tidak ada hasil. Kalau kata kuncinya umum tapi tetap kosong, kemungkinan izin threads_keyword_search belum aktif di aplikasi Meta (hasil cari hanya postingan sendiri)."
+        : `Ketemu ${fresh.length} postingan. Buat drafnya satu-satu ya.`);
+    } catch (err) { setInteraksiStatus(`Pencarian gagal: ${err}`); }
+    setInteraksiBusy(false);
+  };
+
+  const handleInteraksiManual = () => {
+    const id = interaksiManualId.trim();
+    if (!/^\d+$/.test(id)) { setInteraksiStatus("ID postingan harus angka. Salin dari data postingan, bukan kode di link."); return; }
+    if (interaksiPosts.some((p) => p.id === id)) return;
+    setInteraksiPosts([{ id, username: null, text: null, permalink: null, timestamp: null }, ...interaksiPosts]);
+    setInteraksiManualId(""); setInteraksiStatus("Postingan manual ditambahkan. Tulis drafnya sendiri atau pakai AI sesudah mengisi teks postingan di draf.");
+  };
+
+  const handleInteraksiDraft = async (post: ThreadsPostItem) => {
+    setInteraksiBusy(true); setInteraksiStatus("Gemini sedang membuat draf...");
+    const style = STYLE_PRESET_OPTIONS.find((o) => o.value === config.ai_style_preset)?.label || "ramah";
+    const prompt = `Kamu membantu membalas postingan Threads orang lain sebagai akun brand. Gaya bahasa: ${style}. Maksimal ${config.ai_max_sentences} kalimat, total di bawah 450 karakter. Balasan harus nyambung dengan isi postingan, terasa manusia, tidak jualan, tidak pakai hashtag, jangan mengaku AI. ${config.ai_custom_instruction || ""}\n\nPostingan dari @${post.username || "seseorang"}:\n"${post.text || ""}"\n\nTulis balasannya saja, tanpa tanda kutip.`;
+    try {
+      const draft = await invoke<string>("gemini_draft", { geminiApiKeys: config.gemini_api_keys, nodeExePath: config.node_exe_path, prompt });
+      setInteraksiDrafts({ ...interaksiDrafts, [post.id]: draft });
+      setInteraksiStatus("Draf jadi. Baca dulu, edit kalau perlu, baru Kirim.");
+    } catch (err) { setInteraksiStatus(`Buat draf gagal: ${err}`); }
+    setInteraksiBusy(false);
+  };
+
+  const handleInteraksiSend = async (post: ThreadsPostItem) => {
+    const text = (interaksiDrafts[post.id] || "").trim();
+    if (!text) return;
+    setInteraksiBusy(true); setInteraksiStatus("Mengirim balasan...");
+    try {
+      const id = await invoke<string>("threads_reply", {
+        accessToken: config.channels.threads.access_token,
+        nodeExePath: config.node_exe_path,
+        userId: config.channels.threads.user_id,
+        postId: post.id,
+        text,
+      });
+      const done = [...interaksiDone, post.id];
+      setInteraksiDone(done);
+      localStorage.setItem("akariupost-interaksi-done", JSON.stringify(done));
+      setInteraksiPosts(interaksiPosts.filter((p) => p.id !== post.id));
+      setInteraksiStatus(`Balasan terkirim. ID balasan: ${id}`);
+    } catch (err) { setInteraksiStatus(`Kirim balasan gagal: ${err}`); }
+    setInteraksiBusy(false);
+  };
+
   return (
     <div className="container">
       {/* HEADER DENGAN TOMBOL MANUAL BOOK */}
@@ -601,6 +677,7 @@ export default function App() {
       <div className="tab-bar">
         <button type="button" className={`tab-btn ${activeTab === "pengaturan" ? "active" : ""}`} onClick={() => setActiveTab("pengaturan")}>⚙️ Pengaturan</button>
         <button type="button" className={`tab-btn ${activeTab === "kalender" ? "active" : ""}`} onClick={() => setActiveTab("kalender")}>📅 Kalender</button>
+        <button type="button" className={`tab-btn ${activeTab === "interaksi" ? "active" : ""}`} onClick={() => setActiveTab("interaksi")}>💬 Interaksi</button>
       </div>
 
       {activeTab === "kalender" && (() => {
