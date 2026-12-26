@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.4.1 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.4.2 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -303,7 +303,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.4.1";
+const APP_BUILD = "akariupost-v0.4.2";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -778,6 +778,48 @@ export default function App() {
           </section>
         );
       })()}
+
+
+      {activeTab === "interaksi" && (
+        <section>
+          <h2>Interaksi Threads</h2>
+          <p className="hint">Cari postingan orang lain, buat draf balasan AI, baca/edit dulu, baru kirim. Tidak ada balasan yang terkirim tanpa masku klik Kirim. Target kecil saja: 3-5 balasan sehari.</p>
+          <div className="field">
+            <label>Kata kunci pencarian</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input value={interaksiKeyword} onChange={(e) => setInteraksiKeyword(e.target.value)} placeholder="misal: motivasi, bisnis, masakan" />
+              <button type="button" onClick={handleInteraksiSearch} disabled={interaksiBusy}>🔎 Cari Postingan</button>
+            </div>
+          </div>
+          <div className="field">
+            <label>Atau tambah manual dari ID postingan (angka)</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input value={interaksiManualId} onChange={(e) => setInteraksiManualId(e.target.value)} placeholder="ID postingan Threads" />
+              <button type="button" onClick={handleInteraksiManual} disabled={interaksiBusy}>Tambah</button>
+            </div>
+          </div>
+          {interaksiStatus && <p className="hint">{interaksiStatus}</p>}
+          {interaksiPosts.map((post) => (
+            <div key={post.id} className="dashboard-panel platform-threads" style={{ marginTop: 12 }}>
+              <div className="dash-title">@{post.username || "postingan manual"}{post.timestamp ? ` · ${formatReadableDate(post.timestamp)}` : ""}</div>
+              <div className="dash-text">{post.text || "(teks tidak tersedia, buka linknya untuk membaca)"}</div>
+              {post.permalink && <div className="hint">{post.permalink}</div>}
+              {interaksiTerjemahan[post.id] && <div className="dash-text" style={{ marginTop: 8, fontStyle: "italic" }}>🌐 {interaksiTerjemahan[post.id]}</div>}
+              <div className="field" style={{ marginTop: 8 }}>
+                <label>Draf balasan ({(interaksiDrafts[post.id] || "").length}/500)</label>
+                <textarea rows={3} value={interaksiDrafts[post.id] || ""} onChange={(e) => setInteraksiDrafts({ ...interaksiDrafts, [post.id]: e.target.value })} placeholder="Klik Buat Draf AI, atau tulis sendiri" />
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" onClick={() => handleInteraksiTranslate(post)} disabled={interaksiBusy}>🌐 Terjemahkan</button>
+                <button type="button" onClick={() => handleInteraksiDraft(post)} disabled={interaksiBusy}>✨ Buat Draf AI</button>
+                <button type="button" onClick={() => handleInteraksiSend(post)} disabled={interaksiBusy || !(interaksiDrafts[post.id] || "").trim()}>📨 Kirim Balasan</button>
+                <button type="button" onClick={() => setInteraksiPosts(interaksiPosts.filter((x) => x.id !== post.id))} disabled={interaksiBusy}>Lewati</button>
+              </div>
+            </div>
+          ))}
+          {interaksiDone.length > 0 && <p className="hint">Sudah dibalas dari tab ini: {interaksiDone.length} postingan.</p>}
+        </section>
+      )}
 
       {activeTab === "pengaturan" && (<>
 
