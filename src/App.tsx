@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.3.5 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.3.6 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -17,6 +17,7 @@ DAFTAR ISI:
 4. Balasan Komentar (Trigger & AI Gemini)
 5. Mengatur Jadwal & Mengaktifkan Bot
 6. Membaca Dashboard & Penanganan Error
+7. Panduan Membuat Konten (untuk AI / Pembuat Konten)
 
 ---------------------------------------------------------
 BAGIAN 1: PERSIAPAN KREDENSIAL (API & TOKEN)
@@ -130,7 +131,59 @@ BAGIAN 5: MENGATUR JADWAL & MENGAKTIFKAN BOT
 BAGIAN 6: PENANGANAN ERROR (FOLDER "FAILED")
 ---------------------------------------------------------
 Jika error karena salah file (teks > 500 huruf, format video rusak) dan gagal 3x berturut-turut, file akan otomatis diseret ke folder "failed" agar antrean tidak macet.
--> Solusi: Perbaiki file di folder "failed", lalu kembalikan ke folder "queue".`;
+-> Solusi: Perbaiki file di folder "failed", lalu kembalikan ke folder "queue".
+---------------------------------------------------------
+BAGIAN 7: PANDUAN MEMBUAT KONTEN (UNTUK AI / PEMBUAT KONTEN)
+---------------------------------------------------------
+Bagian ini boleh disalin utuh ke AI lain yang bertugas membuatkan
+bahan konten. Satu konten = satu paket file dengan nama dasar sama.
+
+FOLDER TUJUAN (di dalam folder queue yang dipilih di aplikasi):
+- Threads   -> queue/threads
+- Instagram -> queue/instagram
+Jangan taruh bahan di folder queue utama, tidak akan dibaca.
+Satu jam posting = satu konten tayang per platform.
+Urutan tayang = date modified file PALING TUA duluan. File lama yang
+baru disalin bisa melompat ke depan; mengedit caption .txt membuat
+urutan mundur ke belakang.
+
+THREADS (caption maks 500 karakter, termasuk spasi):
+- Teks saja        : nama.txt
+- Teks + 1 media   : nama.txt + nama.jpg (atau nama.mp4)
+- Carousel maks 10 : nama.txt + nama_slide1.jpg + nama_slide2.jpg ...
+- Utas berantai    : nama_part1.txt, nama_part2.txt, ... (jeda 1 menit)
+  Media menempel di part yang namanya sama: nama_part1.jpg
+  Carousel di dalam utas: nama_part1_slide1.jpg, nama_part1_slide2.jpg
+- Link affiliate   : nama_reply.txt (isi link, dikirim ke komentar
+  sendiri dengan jeda acak 15-50 menit sesudah tayang)
+Gambar aman: JPG/PNG, lebar 1080. Video: MP4 vertikal 1080x1920.
+
+INSTAGRAM (caption maks 2.200 karakter; gambar WAJIB JPEG, PNG ditolak):
+- Feed 1 gambar : nama_feed.txt + nama_feed.jpg (aman 1080x1350)
+- Carousel      : nama_feed.txt + nama_feed_slide1.jpg +
+                  nama_feed_slide2.jpg ... (maks 10, ukuran semua sama)
+- Reels         : nama_reels.txt + nama_reels.mp4
+                  (vertikal 9:16, 1080x1920, durasi 3 detik - 15 menit)
+- Story         : nama_story.jpg atau nama_story.mp4 (9:16, tanpa
+                  caption, teks di dalam gambarnya saja)
+- Link affiliate: nama_feed_link.txt (isi link; terkirim sebagai DM
+  otomatis ke orang yang komentar kata kunci, misal "link")
+Nama dasar bebas, yang wajib adalah akhirannya: _feed, _reels,
+_story, _slide(angka), _link. Contoh paket carousel:
+  skincare_feed.txt, skincare_feed_slide1.jpg, skincare_feed_slide2.jpg,
+  skincare_feed_slide3.jpg, skincare_feed_link.txt
+
+ATURAN CAPTION:
+- File .txt berisi caption persis seperti akan tampil, UTF-8.
+- Hashtag ditulis di dalam caption, bukan file terpisah.
+- Threads jangan melebihi 500 karakter; potong atau pecah jadi _part.
+- Jangan menulis instruksi untuk bot di dalam caption.
+
+YANG TIDAK BISA LEWAT API:
+- Stiker link di Story Instagram (manual dari aplikasi HP).
+- Musik/trending sound di Reels.
+- Tag produk Shopee di Instagram (pakai auto-DM _link.txt).
+`;
 
 // ====================================================
 // TIPE DATA & DEFAULT CONFIG
@@ -242,7 +295,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.3.5";
+const APP_BUILD = "akariupost-v0.3.6";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
