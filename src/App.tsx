@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.4.0 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.4.1 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -303,7 +303,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.4.0";
+const APP_BUILD = "akariupost-v0.4.1";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -384,6 +384,7 @@ export default function App() {
   const [interaksiDrafts, setInteraksiDrafts] = useState<Record<string, string>>({});
   const [interaksiBusy, setInteraksiBusy] = useState(false);
   const [interaksiStatus, setInteraksiStatus] = useState("");
+  const [interaksiTerjemahan, setInteraksiTerjemahan] = useState<Record<string, string>>({});
   const [interaksiDone, setInteraksiDone] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("akariupost-interaksi-done") || "[]"); } catch { return []; }
   });
@@ -613,12 +614,27 @@ export default function App() {
   const handleInteraksiDraft = async (post: ThreadsPostItem) => {
     setInteraksiBusy(true); setInteraksiStatus("Gemini sedang membuat draf...");
     const style = STYLE_PRESET_OPTIONS.find((o) => o.value === config.ai_style_preset)?.label || "ramah";
-    const prompt = `Kamu membantu membalas postingan Threads orang lain sebagai akun brand. Gaya bahasa: ${style}. Maksimal ${config.ai_max_sentences} kalimat, total di bawah 450 karakter. Balasan harus nyambung dengan isi postingan, terasa manusia, tidak jualan, tidak pakai hashtag, jangan mengaku AI. ${config.ai_custom_instruction || ""}\n\nPostingan dari @${post.username || "seseorang"}:\n"${post.text || ""}"\n\nTulis balasannya saja, tanpa tanda kutip.`;
+    const prompt = `Kamu membantu membalas postingan Threads orang lain sebagai akun brand. Gaya bahasa: ${style}. Maksimal ${config.ai_max_sentences} kalimat, total di bawah 450 karakter. Balasan harus nyambung dengan isi postingan, terasa manusia, tidak jualan, tidak pakai hashtag, jangan mengaku AI. PENTING: tulis balasan dalam bahasa yang SAMA dengan bahasa postingan (postingan Inggris dibalas Inggris, Indonesia dibalas Indonesia). ${config.ai_custom_instruction || ""}\n\nPostingan dari @${post.username || "seseorang"}:\n"${post.text || ""}"\n\nTulis balasannya saja, tanpa tanda kutip.`;
     try {
       const draft = await invoke<string>("gemini_draft", { geminiApiKeys: config.gemini_api_keys, nodeExePath: config.node_exe_path, prompt });
       setInteraksiDrafts({ ...interaksiDrafts, [post.id]: draft });
       setInteraksiStatus("Draf jadi. Baca dulu, edit kalau perlu, baru Kirim.");
     } catch (err) { setInteraksiStatus(`Buat draf gagal: ${err}`); }
+    setInteraksiBusy(false);
+  };
+
+  const handleInteraksiTranslate = async (post: ThreadsPostItem) => {
+    if (!post.text) { setInteraksiStatus("Postingan ini tidak ada teksnya untuk diterjemahkan."); return; }
+    setInteraksiBusy(true); setInteraksiStatus("Menerjemahkan...");
+    try {
+      const hasil = await invoke<string>("gemini_draft", {
+        geminiApiKeys: config.gemini_api_keys,
+        nodeExePath: config.node_exe_path,
+        prompt: `Terjemahkan teks postingan Threads berikut ke Bahasa Indonesia yang natural. Tulis terjemahannya saja, tanpa penjelasan. Kalau teksnya sudah Bahasa Indonesia, tulis ulang apa adanya.\n\n"${post.text}"`,
+      });
+      setInteraksiTerjemahan({ ...interaksiTerjemahan, [post.id]: hasil });
+      setInteraksiStatus("Terjemahan tampil di bawah postingan.");
+    } catch (err) { setInteraksiStatus(`Terjemahan gagal: ${err}`); }
     setInteraksiBusy(false);
   };
 
