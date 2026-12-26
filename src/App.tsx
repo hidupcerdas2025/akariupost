@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.3.0 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.3.1 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -242,7 +242,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.3.0";
+const APP_BUILD = "akariupost-v0.3.1";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -314,6 +314,13 @@ export default function App() {
   // STATE BARU UNTUK MANUAL BOOK MODAL
   const [showManual, setShowManual] = useState(false);
   const [activeTab, setActiveTab] = useState<"pengaturan" | "kalender">("pengaturan");
+  const [theme, setTheme] = useState<"dark" | "light">(() => (localStorage.getItem("akariupost-theme") === "light" ? "light" : "dark"));
+  const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [calSelected, setCalSelected] = useState<string>(() => new Date().toDateString());
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("akariupost-theme", theme);
+  }, [theme]);
   
   const [status, setStatus] = useState("");
   const [scheduleLog, setScheduleLog] = useState<string[]>([]);
@@ -513,9 +520,17 @@ export default function App() {
       <div className="header-row">
         <h1>AkariuPost</h1>
         <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-          <button 
-            type="button" 
-            className="choice-btn" 
+          <button
+            type="button"
+            className="choice-btn"
+            style={{ padding: "5px 12px", fontSize: "11px", fontWeight: "bold" }}
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          >
+            {theme === "dark" ? "☀️ Terang" : "🌙 Gelap"}
+          </button>
+          <button
+            type="button"
+            className="choice-btn"
             style={{ padding: "5px 12px", fontSize: "11px", fontWeight: "bold" }}
             onClick={() => setShowManual(true)}
           >
@@ -542,12 +557,21 @@ export default function App() {
           ...(dashboard?.posted_threads || []).filter((e) => e.posted_at).map((e) => ({ platform: "threads" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
           ...(dashboard?.posted_instagram || []).filter((e) => e.posted_at).map((e) => ({ platform: "instagram" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
         ].sort((a, b) => a.when.getTime() - b.when.getTime());
-        const groups = new Map<string, CalendarItem[]>();
+        const byDay = new Map<string, CalendarItem[]>();
         for (const it of items) {
-          const key = it.when.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-          if (!groups.has(key)) groups.set(key, []);
-          groups.get(key)!.push(it);
+          const key = it.when.toDateString();
+          if (!byDay.has(key)) byDay.set(key, []);
+          byDay.get(key)!.push(it);
         }
+        const year = calMonth.getFullYear();
+        const month = calMonth.getMonth();
+        const firstDay = new Date(year, month, 1);
+        const startOffset = (firstDay.getDay() + 6) % 7; // Senin = kolom pertama
+        const cells: Date[] = [];
+        for (let i = 0; i < 42; i++) cells.push(new Date(year, month, 1 - startOffset + i));
+        const todayKey = new Date().toDateString();
+        const selectedItems = (byDay.get(calSelected) || []).sort((a, b) => a.when.getTime() - b.when.getTime());
+        const selectedLabel = new Date(calSelected).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
         return (
           <section>
             <h2>Kalender Posting</h2>
@@ -555,22 +579,56 @@ export default function App() {
               {(Object.keys(PLATFORM_META) as PlatformKey[]).map((k) => (
                 <span key={k} className={`calendar-chip ${PLATFORM_META[k].className}`}>{PLATFORM_META[k].label}</span>
               ))}
-              <span className="hint">Antrean diproyeksikan ke slot jam posting berikutnya, satu konten per slot.</span>
+              <span className="hint">Klik tanggal untuk melihat rincian hari itu. Antrean diproyeksikan ke slot jam posting berikutnya.</span>
             </div>
-            {items.length === 0 && <p className="hint">Belum ada antrean atau riwayat tayang. Isi folder queue/threads atau queue/instagram, lalu aktifkan bot.</p>}
-            {[...groups.entries()].map(([day, dayItems]) => (
-              <div key={day} className="calendar-day">
-                <div className="calendar-day-title">{day}</div>
-                {dayItems.map((it, i) => (
-                  <div key={i} className={`calendar-row ${PLATFORM_META[it.platform].className} ${it.status === "tayang" ? "is-posted" : ""}`}>
-                    <span className="calendar-time">{it.when.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</span>
-                    <span className={`calendar-chip ${PLATFORM_META[it.platform].className}`}>{PLATFORM_META[it.platform].label}</span>
-                    <span className="calendar-name">{it.name}</span>
-                    <span className="calendar-status">{it.status === "tayang" ? "✅ Tayang" : "🕐 Antre"}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
+            <div className="calendar-nav">
+              <button type="button" onClick={() => setCalMonth(new Date(year, month - 1, 1))}>‹ Bulan lalu</button>
+              <div className="calendar-nav-title">{calMonth.toLocaleDateString("id-ID", { month: "long", year: "numeric" })}</div>
+              <button type="button" onClick={() => { const d = new Date(); setCalMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setCalSelected(d.toDateString()); }}>Hari ini</button>
+              <button type="button" onClick={() => setCalMonth(new Date(year, month + 1, 1))}>Bulan depan ›</button>
+            </div>
+            <div className="calendar-grid">
+              {["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((d) => (
+                <div key={d} className="calendar-weekday">{d}</div>
+              ))}
+              {cells.map((d) => {
+                const key = d.toDateString();
+                const dayItems = byDay.get(key) || [];
+                const platforms = [...new Set(dayItems.map((i) => i.platform))];
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    className={`calendar-cell ${d.getMonth() !== month ? "other-month" : ""} ${key === todayKey ? "today" : ""} ${key === calSelected ? "selected" : ""}`}
+                    onClick={() => setCalSelected(key)}
+                  >
+                    <span className="calendar-cell-day">{d.getDate()}</span>
+                    {dayItems.length > 0 && (
+                      <>
+                        <span className="calendar-dots">
+                          {platforms.map((pl) => (
+                            <span key={pl} className={`calendar-dot ${PLATFORM_META[pl].className}`} />
+                          ))}
+                        </span>
+                        <span className="calendar-count">{dayItems.length} konten</span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="calendar-day">
+              <div className="calendar-day-title">{selectedLabel}</div>
+              {selectedItems.length === 0 && <p className="hint">Tidak ada antrean atau riwayat tayang di tanggal ini.</p>}
+              {selectedItems.map((it, i) => (
+                <div key={i} className={`calendar-row ${PLATFORM_META[it.platform].className} ${it.status === "tayang" ? "is-posted" : ""}`}>
+                  <span className="calendar-time">{it.when.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</span>
+                  <span className={`calendar-chip ${PLATFORM_META[it.platform].className}`}>{PLATFORM_META[it.platform].label}</span>
+                  <span className="calendar-name">{it.name}</span>
+                  <span className="calendar-status">{it.status === "tayang" ? "✅ Tayang" : "🕐 Antre"}</span>
+                </div>
+              ))}
+            </div>
           </section>
         );
       })()}
