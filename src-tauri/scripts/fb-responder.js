@@ -174,6 +174,7 @@ async function runResponder() {
   const repliedComments = new Set(loadJson(REPLIED_COMMENTS_FILE, []));
   const recentPosts = getRecentPosts();
 
+  log(`Patroli ${recentPosts.length} post dalam 72 jam terakhir.`);
   if (recentPosts.length === 0) {
     log('Tidak ada post dalam 72 jam terakhir. Selesai.');
     return;
@@ -186,18 +187,33 @@ async function runResponder() {
     try {
       comments = await fetchComments(post.postId);
     } catch (err) {
-      const msg = err.response?.data ? JSON.stringify(err.response.data) : err.message;
-      log(`Gagal ambil komen post ${post.postId}: ${msg}`);
+      const status = err.response?.status || '-';
+      const metaError = err.response?.data?.error;
+      const msg = metaError
+        ? `${metaError.message || 'Error Meta tanpa pesan'} (code ${metaError.code ?? '-'}, subcode ${metaError.error_subcode ?? '-'}, type ${metaError.type || '-'})`
+        : err.message;
+      log(`[DIAGNOSIS] Post ${post.postId} (${post.postFormat || post.type || 'format tidak tercatat'}): gagal ambil komentar, HTTP ${status}: ${msg}`);
       continue;
     }
 
+    log(`[DIAGNOSIS] Post ${post.postId} (${post.postFormat || post.type || 'format tidak tercatat'}): API mengembalikan ${comments.length} komentar.`);
+
     for (const comment of comments) {
-      if (repliedComments.has(comment.id)) continue;
+      if (repliedComments.has(comment.id)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: sudah dibalas.`);
+        continue;
+      }
       // Jangan balas komentar Halaman sendiri.
-      if (comment.from && String(comment.from.id) === String(FB_PAGE_ID)) continue;
+      if (comment.from && String(comment.from.id) === String(FB_PAGE_ID)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: komentar Halaman sendiri.`);
+        continue;
+      }
 
       const textClean = (comment.message || '').trim();
-      if (textClean.length < MIN_COMMENT_LENGTH || !/[a-zA-Z]/.test(textClean)) continue;
+      if (textClean.length < MIN_COMMENT_LENGTH || !/[a-zA-Z]/.test(textClean)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: terlalu pendek/tanpa huruf.`);
+        continue;
+      }
 
       log(`[Komen Baru] di Post ${post.postId}: "${textClean}"`);
 
