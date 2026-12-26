@@ -522,3 +522,28 @@ section.platform-facebook { background: rgba(59, 130, 246, 0.22); box-shadow: 0 
 :root[data-theme="light"] .calendar-cell { background: #efe9fb; border-color: #c4b2ea; }
 :root[data-theme="light"] .calendar-cell.other-month { background: #f7f4fd; border-color: #e3d9f5; }
 :root[data-theme="light"] .calendar-cell.selected { background: #ddd0f7; border-color: #7c3aed; }
+
+
+/* Kalender: menang dari aturan tombol umum */
+.calendar-grid button.calendar-cell { background: #453468; border: 1.5px solid #8b74c9; color: #ffffff; }
+.calendar-grid button.calendar-cell:hover { background: #513d7a; border-color: #c084fc; }
+.calendar-grid button.calendar-cell.other-month { background: #2a2040; border-color: #4a3a6b; color: #b9aed6; }
+.calendar-grid button.calendar-cell.selected { background: #6d4bab; border: 2.5px solid #d8b4fe; }
+.calendar-grid button.calendar-cell.today { outline: 2.5px solid #a855f7; outline-offset: -2.5px; }
+.calendar-count { color: #e9e2fb; font-weight: 600; }
+.calendar-weekday { color: #cfc4ea; }
+.calendar-row { background: #322650; border: 1px solid #5b488f; color: #ffffff; }
+.calendar-row .calendar-name { color: #ffffff; font-weight: 600; }
+.calendar-row .calendar-time { color: #ffffff; }
+.calendar-row .calendar-status { color: #d9ceff; font-weight: 700; }
+.calendar-day-title { color: #ffffff; }
+:root[data-theme="light"] .calendar-grid button.calendar-cell { background: #e7ddfb; border-color: #a98fe0; color: #241a35; }
+:root[data-theme="light"] .calendar-grid button.calendar-cell.other-month { background: #f3eefc; border-color: #d9cdf2; color: #8a7cae; }
+:root[data-theme="light"] .calendar-grid button.calendar-cell.selected { background: #cdb6f5; border-color: #7c3aed; }
+:root[data-theme="light"] .calendar-count { color: #4c3575; }
+:root[data-theme="light"] .calendar-weekday { color: #5b4a85; }
+:root[data-theme="light"] .calendar-row { background: #f1eafd; border-color: #c4b2ea; color: #241a35; }
+:root[data-theme="light"] .calendar-row .calendar-name,
+:root[data-theme="light"] .calendar-row .calendar-time { color: #241a35; }
+:root[data-theme="light"] .calendar-row .calendar-status { color: #5b21b6; }
+:root[data-theme="light"] .calendar-day-title { color: #241a35; }
