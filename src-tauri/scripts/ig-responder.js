@@ -54,7 +54,7 @@ function getRecentPosts() {
 
 async function fetchComments(mediaId) {
   const res = await axios.get(`${API_BASE}/${mediaId}/comments`, {
-    params: { fields: 'id,text,username', access_token: IG_ACCESS_TOKEN },
+    params: { fields: 'id,text,username,timestamp,from', access_token: IG_ACCESS_TOKEN },
   });
   return res.data.data || [];
 }
@@ -182,6 +182,7 @@ async function runResponder() {
   const repliedComments = new Set(loadJson(REPLIED_COMMENTS_FILE, []));
   const recentPosts = getRecentPosts();
 
+  log(`Patroli ${recentPosts.length} post dalam 72 jam terakhir.`);
   if (recentPosts.length === 0) {
     log('Tidak ada post dalam 72 jam terakhir. Selesai.');
     return;
@@ -194,16 +195,29 @@ async function runResponder() {
     try {
       comments = await fetchComments(post.postId);
     } catch (err) {
-      const msg = err.response?.data ? JSON.stringify(err.response.data) : err.message;
-      log(`Gagal ambil komen post ${post.postId}: ${msg}`);
+      const status = err.response?.status || '-';
+      const metaError = err.response?.data?.error;
+      const msg = metaError
+        ? `${metaError.message || 'Error Meta tanpa pesan'} (code ${metaError.code ?? '-'}, subcode ${metaError.error_subcode ?? '-'}, type ${metaError.type || '-'})`
+        : err.message;
+      log(`[DIAGNOSIS] Post ${post.postId} (${post.postFormat || post.type || 'format tidak tercatat'}): gagal ambil komentar, HTTP ${status}: ${msg}`);
       continue;
     }
 
+    log(`[DIAGNOSIS] Post ${post.postId} (${post.postFormat || post.type || 'format tidak tercatat'}): API mengembalikan ${comments.length} komentar.`);
+
     for (const comment of comments) {
-      if (repliedComments.has(comment.id)) continue;
-      
-      const textClean = comment.text.trim();
-      if (textClean.length < MIN_COMMENT_LENGTH || !/[a-zA-Z]/.test(textClean)) continue;
+      const commenter = comment.username || comment.from?.username || comment.from?.id || 'tidak diketahui';
+      if (repliedComments.has(comment.id)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dari ${commenter} dilewati: sudah dibalas.`);
+        continue;
+      }
+
+      const textClean = (comment.text || '').trim();
+      if (textClean.length < MIN_COMMENT_LENGTH || !/[a-zA-Z]/.test(textClean)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dari ${commenter} dilewati: terlalu pendek/tanpa huruf.`);
+        continue;
+      }
 
       log(`[Komen Baru] di Post ${post.postId}: "${textClean}"`);
 
