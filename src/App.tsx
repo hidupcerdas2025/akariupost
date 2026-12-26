@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.3.3 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.3.4 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -242,7 +242,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.3.3";
+const APP_BUILD = "akariupost-v0.3.4";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
