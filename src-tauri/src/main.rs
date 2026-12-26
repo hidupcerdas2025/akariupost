@@ -1011,6 +1011,40 @@ https.get(url, { timeout: 30000 }, (res) => {
 }
 
 #[tauri::command]
+fn threads_get_post(access_token: String, node_exe_path: String, post_id: String) -> Result<ThreadsPost, String> {
+    if access_token.trim().is_empty() { return Err("Token Threads belum diisi.".into()); }
+    if post_id.trim().is_empty() { return Err("ID postingan kosong.".into()); }
+    let script = r#"
+const https = require('https');
+const id = encodeURIComponent(process.env.AKARIU_POST_ID || '');
+const url = 'https://graph.threads.net/v1.0/' + id + '?fields=id,text,permalink,timestamp,username&access_token=' + encodeURIComponent(process.env.AKARIU_TOKEN || '');
+https.get(url, { timeout: 30000 }, (res) => {
+  let body = '';
+  res.on('data', (c) => { body += c; });
+  res.on('end', () => {
+    try {
+      const data = JSON.parse(body);
+      if (res.statusCode >= 200 && res.statusCode < 300) console.log(JSON.stringify({ ok: true, data }));
+      else console.log(JSON.stringify({ ok: false, message: (data.error && data.error.message) || ('HTTP ' + res.statusCode) }));
+    } catch (e) { console.log(JSON.stringify({ ok: false, message: 'Respons tidak terbaca (HTTP ' + res.statusCode + ')' })); }
+  });
+}).on('error', (e) => console.log(JSON.stringify({ ok: false, message: 'Gagal menghubungi server: ' + e.message })));
+"#;
+    let v = run_node_json(&node_exe_path, script, &[("AKARIU_TOKEN", access_token.trim().to_string()), ("AKARIU_POST_ID", post_id.trim().to_string())])?;
+    if !v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+        return Err(v.get("message").and_then(|x| x.as_str()).unwrap_or("Postingan tidak terbaca.").to_string());
+    }
+    let d = v.get("data").cloned().unwrap_or(serde_json::Value::Null);
+    Ok(ThreadsPost {
+        id: d.get("id").and_then(|x| x.as_str()).unwrap_or(post_id.trim()).to_string(),
+        username: d.get("username").and_then(|x| x.as_str()).map(|s| s.to_string()),
+        text: d.get("text").and_then(|x| x.as_str()).map(|s| s.to_string()),
+        permalink: d.get("permalink").and_then(|x| x.as_str()).map(|s| s.to_string()),
+        timestamp: d.get("timestamp").and_then(|x| x.as_str()).map(|s| s.to_string()),
+    })
+}
+
+#[tauri::command]
 fn gemini_draft(gemini_api_keys: Vec<String>, node_exe_path: String, prompt: String) -> Result<String, String> {
     let keys: Vec<String> = gemini_api_keys.into_iter().map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect();
     if keys.is_empty() { return Err("Gemini API key belum diisi di profil.".into()); }
@@ -1123,6 +1157,7 @@ fn main() {
             get_dashboard_data,
             check_token,
             threads_keyword_search,
+            threads_get_post,
             gemini_draft,
             threads_reply
         ])
