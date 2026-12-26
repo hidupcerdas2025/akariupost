@@ -428,8 +428,6 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 section.platform-threads, section.platform-instagram, section.platform-facebook,
 .dashboard-panel.platform-threads, .dashboard-panel.platform-instagram {
   border: 3.5px solid var(--platform-color);
-  background: color-mix(in srgb, var(--platform-color) 28%, var(--card-bg));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--platform-color) 45%, transparent), 0 6px 24px color-mix(in srgb, var(--platform-color) 25%, transparent);
 }
 :root[data-theme="light"] .platform-threads { --platform-color: #111111; }
 :root[data-theme="light"] section.platform-threads,
@@ -504,3 +502,23 @@ section.platform-facebook h2::before { background: #3b82f6; }
 .calendar-dot { width: 11px; height: 11px; border: 1px solid rgba(255,255,255,0.35); border-radius: 50%; background: var(--platform-color, #a855f7); }
 .calendar-dot.platform-instagram { background: linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6); }
 .calendar-count { font-size: 10px; color: var(--text-dim); }
+
+
+/* Isi kotak platform: warna muda eksplisit per platform */
+section.platform-threads, .dashboard-panel.platform-threads { background: rgba(231, 231, 231, 0.13); box-shadow: 0 6px 24px rgba(231, 231, 231, 0.12); }
+section.platform-instagram, .dashboard-panel.platform-instagram { background: rgba(236, 72, 153, 0.22); box-shadow: 0 6px 24px rgba(236, 72, 153, 0.25); }
+section.platform-facebook { background: rgba(59, 130, 246, 0.22); box-shadow: 0 6px 24px rgba(59, 130, 246, 0.25); }
+:root[data-theme="light"] section.platform-threads,
+:root[data-theme="light"] .dashboard-panel.platform-threads { background: rgba(17, 17, 17, 0.06); }
+:root[data-theme="light"] section.platform-instagram,
+:root[data-theme="light"] .dashboard-panel.platform-instagram { background: rgba(236, 72, 153, 0.12); }
+:root[data-theme="light"] section.platform-facebook { background: rgba(59, 130, 246, 0.12); }
+
+/* Kotak tanggal kalender tema gelap diterangkan */
+.calendar-cell { background: #372b52; border: 1.5px solid #6d5aa8; }
+.calendar-cell:hover { border-color: #a855f7; background: #423366; }
+.calendar-cell.other-month { background: #241a35; border-color: #3a2a4d; }
+.calendar-cell.selected { background: #553a86; border: 2.5px solid #c084fc; }
+:root[data-theme="light"] .calendar-cell { background: #efe9fb; border-color: #c4b2ea; }
+:root[data-theme="light"] .calendar-cell.other-month { background: #f7f4fd; border-color: #e3d9f5; }
+:root[data-theme="light"] .calendar-cell.selected { background: #ddd0f7; border-color: #7c3aed; }
