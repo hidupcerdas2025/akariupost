@@ -209,6 +209,7 @@ async function main() {
   const repliedSet = new Set(repliedComments);
 
   const recentPosts = getRecentPosts();
+  log(`Patroli ${recentPosts.length} post dalam ${POST_MAX_AGE_HOURS} jam terakhir.`);
   if (recentPosts.length === 0) {
     log('Tidak ada post dalam rentang waktu yang dicek. Selesai.');
     return;
@@ -221,13 +222,26 @@ async function main() {
     try {
       comments = await fetchComments(post.postId);
     } catch (err) {
-      log(`GAGAL ambil komentar post ${post.postId}: ${err.message}`);
+      const status = err.response?.status || '-';
+      const metaError = err.response?.data?.error;
+      const msg = metaError
+        ? `${metaError.message || 'Error Meta tanpa pesan'} (code ${metaError.code ?? '-'}, subcode ${metaError.error_subcode ?? '-'}, type ${metaError.type || '-'})`
+        : err.message;
+      log(`[DIAGNOSIS] Post ${post.postId} (${post.type || 'tipe tidak tercatat'}): gagal ambil komentar, HTTP ${status}: ${msg}`);
       continue;
     }
 
+    log(`[DIAGNOSIS] Post ${post.postId} (${post.type || 'tipe tidak tercatat'}): API mengembalikan ${comments.length} komentar.`);
+
     for (const comment of comments) {
-      if (repliedSet.has(comment.id)) continue; // sudah pernah dibalas
-      if (!isWorthReplying(comment.text)) continue; // terlalu pendek/emoji doang
+      if (repliedSet.has(comment.id)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: sudah dibalas.`);
+        continue;
+      }
+      if (!isWorthReplying(comment.text)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: terlalu pendek/tanpa huruf.`);
+        continue;
+      }
 
       log(`Komentar baru di post ${post.postId} (${post.type}): "${comment.text}"`);
 
