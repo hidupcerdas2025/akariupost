@@ -1,6 +1,6 @@
 {
   "name": "akariupost-worker",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "Worker lokal AkariuPost",
   "main": "thread-poster.js",
