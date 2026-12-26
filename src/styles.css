@@ -427,8 +427,8 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 /* Kotak platform: pinggir berwarna penuh + isi warna muda agar teks jelas */
 section.platform-threads, section.platform-instagram, section.platform-facebook,
 .dashboard-panel.platform-threads, .dashboard-panel.platform-instagram {
-  border: 2.5px solid var(--platform-color);
-  background: color-mix(in srgb, var(--platform-color) 20%, var(--card-bg));
+  border: 3.5px solid var(--platform-color);
+  background: color-mix(in srgb, var(--platform-color) 28%, var(--card-bg));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--platform-color) 45%, transparent), 0 6px 24px color-mix(in srgb, var(--platform-color) 25%, transparent);
 }
 :root[data-theme="light"] .platform-threads { --platform-color: #111111; }
@@ -491,16 +491,16 @@ section.platform-facebook h2::before { background: #3b82f6; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 16px; }
 .calendar-weekday { text-align: center; font-size: 11px; font-weight: 700; color: var(--text-dim); padding: 4px 0; }
 .calendar-cell {
-  min-height: 64px; border-radius: 10px; border: 1px solid var(--card-border);
-  background: var(--surface-soft); color: var(--text); cursor: pointer; padding: 6px;
+  min-height: 64px; border-radius: 10px; border: 1.5px solid color-mix(in srgb, var(--accent-purple) 45%, var(--card-border));
+  background: color-mix(in srgb, var(--accent-purple) 14%, var(--card-bg)); color: var(--text); cursor: pointer; padding: 6px;
   display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 13px;
 }
 .calendar-cell:hover { border-color: var(--accent-purple); }
-.calendar-cell.other-month { opacity: 0.35; }
+.calendar-cell.other-month { opacity: 0.45; background: var(--surface-soft); border-color: var(--card-border); }
 .calendar-cell.today { outline: 2px solid var(--accent-purple); outline-offset: -2px; }
-.calendar-cell.selected { background: color-mix(in srgb, var(--accent-purple) 22%, var(--card-bg)); border-color: var(--accent-purple); }
+.calendar-cell.selected { background: color-mix(in srgb, var(--accent-purple) 38%, var(--card-bg)); border: 2.5px solid var(--accent-purple); }
 .calendar-cell-day { font-weight: 700; }
 .calendar-dots { display: flex; gap: 4px; flex-wrap: wrap; }
-.calendar-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--platform-color, #a855f7); }
+.calendar-dot { width: 11px; height: 11px; border: 1px solid rgba(255,255,255,0.35); border-radius: 50%; background: var(--platform-color, #a855f7); }
 .calendar-dot.platform-instagram { background: linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6); }
 .calendar-count { font-size: 10px; color: var(--text-dim); }
