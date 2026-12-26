@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.4.2 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.4.3 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -303,7 +303,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.4.2";
+const APP_BUILD = "akariupost-v0.4.3";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -603,12 +603,41 @@ export default function App() {
     setInteraksiBusy(false);
   };
 
-  const handleInteraksiManual = () => {
-    const id = interaksiManualId.trim();
-    if (!/^\d+$/.test(id)) { setInteraksiStatus("ID postingan harus angka. Salin dari data postingan, bukan kode di link."); return; }
-    if (interaksiPosts.some((p) => p.id === id)) return;
-    setInteraksiPosts([{ id, username: null, text: null, permalink: null, timestamp: null }, ...interaksiPosts]);
-    setInteraksiManualId(""); setInteraksiStatus("Postingan manual ditambahkan. Tulis drafnya sendiri atau pakai AI sesudah mengisi teks postingan di draf.");
+  const handleInteraksiManual = async () => {
+    const raw = interaksiManualId.trim();
+    if (!raw) return;
+    let postId = "";
+    if (/^\d+$/.test(raw)) {
+      postId = raw;
+    } else {
+      const m = raw.match(/threads\.(?:net|com)\/@[^/]+\/post\/([A-Za-z0-9_-]+)/);
+      if (!m) { setInteraksiStatus("Link tidak dikenali. Tempel link postingan Threads, contoh: https://www.threads.net/@nama/post/XXXX"); return; }
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      let n = 0n;
+      for (const ch of m[1]) {
+        const idx = alphabet.indexOf(ch);
+        if (idx < 0) { setInteraksiStatus("Kode di link tidak terbaca."); return; }
+        n = n * 64n + BigInt(idx);
+      }
+      postId = n.toString();
+    }
+    if (interaksiPosts.some((p) => p.id === postId)) { setInteraksiStatus("Postingan itu sudah ada di daftar."); return; }
+    setInteraksiBusy(true); setInteraksiStatus("Mengambil postingan dari link...");
+    try {
+      const post = await invoke<ThreadsPostItem>("threads_get_post", {
+        accessToken: config.channels.threads.access_token,
+        nodeExePath: config.node_exe_path,
+        postId,
+      });
+      setInteraksiPosts([post, ...interaksiPosts]);
+      setInteraksiManualId("");
+      setInteraksiStatus("Postingan ditambahkan. Klik Buat Draf AI untuk menyiapkan balasannya.");
+    } catch (err) {
+      setInteraksiPosts([{ id: postId, username: null, text: null, permalink: raw.startsWith("http") ? raw : null, timestamp: null }, ...interaksiPosts]);
+      setInteraksiManualId("");
+      setInteraksiStatus(`Detail postingan tidak terbaca (${err}), tapi ID-nya sudah ditambahkan. Tulis draf sendiri lalu kirim, atau buka linknya untuk membaca isinya.`);
+    }
+    setInteraksiBusy(false);
   };
 
   const handleInteraksiDraft = async (post: ThreadsPostItem) => {
@@ -792,9 +821,9 @@ export default function App() {
             </div>
           </div>
           <div className="field">
-            <label>Atau tambah manual dari ID postingan (angka)</label>
+            <label>Atau tempel link postingan Threads</label>
             <div style={{ display: "flex", gap: 8 }}>
-              <input value={interaksiManualId} onChange={(e) => setInteraksiManualId(e.target.value)} placeholder="ID postingan Threads" />
+              <input value={interaksiManualId} onChange={(e) => setInteraksiManualId(e.target.value)} placeholder="https://www.threads.net/@nama/post/XXXX" />
               <button type="button" onClick={handleInteraksiManual} disabled={interaksiBusy}>Tambah</button>
             </div>
           </div>
