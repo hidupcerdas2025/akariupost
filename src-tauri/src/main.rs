@@ -941,6 +941,165 @@ https.get(url, { timeout: 20000 }, (res) => {
     Ok(TokenCheckResult { ok, username, user_id, message })
 }
 
+
+// ====================================================
+// BANTUAN INTERAKSI THREADS
+// Cari postingan (keyword_search), draf balasan Gemini, kirim balasan.
+// Token/key dikirim ke node lewat environment variable, tidak ke log.
+// ====================================================
+fn run_node_json(node_exe_path: &str, script: &str, envs: &[(&str, String)]) -> Result<serde_json::Value, String> {
+    if node_exe_path.trim().is_empty() {
+        return Err("Path node.exe belum diisi. Klik Deteksi di bagian Lokasi Program dulu.".into());
+    }
+    let mut cmd = hidden_command(node_exe_path.trim());
+    cmd.arg("-e").arg(script);
+    for (k, v) in envs { cmd.env(k, v); }
+    let output = cmd.output().map_err(|e| format!("Gagal menjalankan node.exe: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout.lines().last().unwrap_or("").trim();
+    serde_json::from_str(line).map_err(|_| "Hasil proses tidak terbaca.".to_string())
+}
+
+#[derive(Serialize)]
+struct ThreadsPost {
+    id: String,
+    username: Option<String>,
+    text: Option<String>,
+    permalink: Option<String>,
+    timestamp: Option<String>,
+}
+
+#[tauri::command]
+fn threads_keyword_search(access_token: String, node_exe_path: String, keyword: String) -> Result<Vec<ThreadsPost>, String> {
+    if access_token.trim().is_empty() { return Err("Token Threads belum diisi.".into()); }
+    if keyword.trim().is_empty() { return Err("Kata kunci kosong.".into()); }
+    let script = r#"
+const https = require('https');
+const q = encodeURIComponent(process.env.AKARIU_KEYWORD || '');
+const url = 'https://graph.threads.net/v1.0/keyword_search?q=' + q + '&search_type=RECENT&fields=id,text,permalink,timestamp,username&limit=25&access_token=' + encodeURIComponent(process.env.AKARIU_TOKEN || '');
+https.get(url, { timeout: 30000 }, (res) => {
+  let body = '';
+  res.on('data', (c) => { body += c; });
+  res.on('end', () => {
+    try {
+      const data = JSON.parse(body);
+      if (res.statusCode >= 200 && res.statusCode < 300) console.log(JSON.stringify({ ok: true, data: data.data || [] }));
+      else console.log(JSON.stringify({ ok: false, message: (data.error && data.error.message) || ('HTTP ' + res.statusCode) }));
+    } catch (e) { console.log(JSON.stringify({ ok: false, message: 'Respons tidak terbaca (HTTP ' + res.statusCode + ')' })); }
+  });
+}).on('error', (e) => console.log(JSON.stringify({ ok: false, message: 'Gagal menghubungi server: ' + e.message })));
+"#;
+    let v = run_node_json(&node_exe_path, script, &[("AKARIU_TOKEN", access_token.trim().to_string()), ("AKARIU_KEYWORD", keyword.trim().to_string())])?;
+    if !v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+        return Err(v.get("message").and_then(|x| x.as_str()).unwrap_or("Pencarian gagal.").to_string());
+    }
+    let mut posts = Vec::new();
+    if let Some(arr) = v.get("data").and_then(|x| x.as_array()) {
+        for p in arr {
+            if let Some(id) = p.get("id").and_then(|x| x.as_str()) {
+                posts.push(ThreadsPost {
+                    id: id.to_string(),
+                    username: p.get("username").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                    text: p.get("text").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                    permalink: p.get("permalink").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                    timestamp: p.get("timestamp").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                });
+            }
+        }
+    }
+    Ok(posts)
+}
+
+#[tauri::command]
+fn gemini_draft(gemini_api_keys: Vec<String>, node_exe_path: String, prompt: String) -> Result<String, String> {
+    let keys: Vec<String> = gemini_api_keys.into_iter().map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect();
+    if keys.is_empty() { return Err("Gemini API key belum diisi di profil.".into()); }
+    let script = r#"
+const https = require('https');
+const keys = (process.env.AKARIU_GEMINI_KEYS || '').split(',').filter(Boolean);
+const prompt = process.env.AKARIU_PROMPT || '';
+function attempt(i) {
+  if (i >= keys.length) { console.log(JSON.stringify({ ok: false, message: 'Semua Gemini key gagal/limit.' })); return; }
+  const payload = JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] });
+  const req = https.request('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + encodeURIComponent(keys[i]),
+    { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }, timeout: 60000 }, (res) => {
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => {
+      try {
+        const data = JSON.parse(body);
+        const text = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+        if (text) console.log(JSON.stringify({ ok: true, text: text.trim() }));
+        else attempt(i + 1);
+      } catch (e) { attempt(i + 1); }
+    });
+  });
+  req.on('error', () => attempt(i + 1));
+  req.on('timeout', function () { this.destroy(); attempt(i + 1); });
+  req.end(payload);
+}
+attempt(0);
+"#;
+    let v = run_node_json(&node_exe_path, script, &[("AKARIU_GEMINI_KEYS", keys.join(",")), ("AKARIU_PROMPT", prompt)])?;
+    if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+        Ok(v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string())
+    } else {
+        Err(v.get("message").and_then(|x| x.as_str()).unwrap_or("Gemini gagal.").to_string())
+    }
+}
+
+#[tauri::command]
+fn threads_reply(access_token: String, node_exe_path: String, user_id: String, post_id: String, text: String) -> Result<String, String> {
+    if access_token.trim().is_empty() || user_id.trim().is_empty() { return Err("Token/User ID Threads belum diisi.".into()); }
+    if text.trim().is_empty() { return Err("Teks balasan kosong.".into()); }
+    if text.chars().count() > 500 { return Err("Balasan melebihi 500 karakter.".into()); }
+    let script = r#"
+const https = require('https');
+const token = process.env.AKARIU_TOKEN || '';
+const userId = process.env.AKARIU_USER_ID || '';
+function post(path, params) {
+  return new Promise((resolve) => {
+    const payload = new URLSearchParams(Object.assign({}, params, { access_token: token })).toString();
+    const req = https.request('https://graph.threads.net/v1.0' + path,
+      { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(payload) }, timeout: 60000 }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => { try { resolve({ status: res.statusCode, data: JSON.parse(body) }); } catch (e) { resolve({ status: res.statusCode, data: {} }); } });
+    });
+    req.on('error', (e) => resolve({ status: 0, data: { error: { message: e.message } } }));
+    req.end(payload);
+  });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const c = await post('/' + userId + '/threads', { media_type: 'TEXT', text: process.env.AKARIU_TEXT || '', reply_to_id: process.env.AKARIU_POST_ID || '' });
+  if (!(c.status >= 200 && c.status < 300 && c.data.id)) {
+    console.log(JSON.stringify({ ok: false, message: (c.data.error && c.data.error.message) || ('HTTP ' + c.status) })); return;
+  }
+  await sleep(3000);
+  for (let i = 0; i < 6; i++) {
+    const p = await post('/' + userId + '/threads_publish', { creation_id: c.data.id });
+    if (p.status >= 200 && p.status < 300 && p.data.id) { console.log(JSON.stringify({ ok: true, id: String(p.data.id) })); return; }
+    const msg = (p.data.error && p.data.error.message) || '';
+    if (!/not ready|not available|wait/i.test(msg)) { console.log(JSON.stringify({ ok: false, message: msg || ('HTTP ' + p.status) })); return; }
+    await sleep(5000);
+  }
+  console.log(JSON.stringify({ ok: false, message: 'Container balasan belum siap diterbitkan.' }));
+})();
+"#;
+    let v = run_node_json(&node_exe_path, script, &[
+        ("AKARIU_TOKEN", access_token.trim().to_string()),
+        ("AKARIU_USER_ID", user_id.trim().to_string()),
+        ("AKARIU_POST_ID", post_id.trim().to_string()),
+        ("AKARIU_TEXT", text.trim().to_string()),
+    ])?;
+    if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+        Ok(v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string())
+    } else {
+        Err(v.get("message").and_then(|x| x.as_str()).unwrap_or("Balasan gagal terkirim.").to_string())
+    }
+}
+
 // ==== FITUR MATIKAN BOT (OFF) ====
 #[tauri::command]
 fn disable_schedule(profile_name: String) -> Result<String, String> {
@@ -962,7 +1121,10 @@ fn main() {
             detect_node_path,
             disable_schedule, 
             get_dashboard_data,
-            check_token
+            check_token,
+            threads_keyword_search,
+            gemini_draft,
+            threads_reply
         ])
         .run(tauri::generate_context!())
         .expect("Gagal menjalankan aplikasi Tauri");
