@@ -1,12 +1,42 @@
 :root {
   font-family: -apple-system, "Segoe UI", Arial, sans-serif;
-  color: #f1f0f5;
+  color: var(--text);
   --bg-dark: #14101c;
+  --bg-glow: #241a35;
   --card-bg: #1e1727;
   --card-border: #3a2a4d;
   --accent-purple: #a855f7;
   --gradient-main: linear-gradient(135deg, #7c3aed 0%, #a855f7 40%, #dc2626 100%);
+  --text: #f1f0f5;
   --text-dim: #9d94ad;
+  --heading: #e4defc;
+  --label: #d8d2e8;
+  --input-bg: #14101c;
+  --button-bg: #241a35;
+  --log-bg: #0b0713;
+  --surface-soft: rgba(255, 255, 255, 0.04);
+  --danger-text: #fca5a5;
+  --ok-text: #86efac;
+  --add-text: #d8b4fe;
+}
+
+/* Tema terang */
+:root[data-theme="light"] {
+  --bg-dark: #f4f1fa;
+  --bg-glow: #e9e2f7;
+  --card-bg: #ffffff;
+  --card-border: #ddd3f0;
+  --text: #241a35;
+  --text-dim: #6b6280;
+  --heading: #2e2145;
+  --label: #3d3157;
+  --input-bg: #faf8ff;
+  --button-bg: #efe9fb;
+  --log-bg: #f6f3fc;
+  --surface-soft: rgba(36, 26, 53, 0.05);
+  --danger-text: #b91c1c;
+  --ok-text: #15803d;
+  --add-text: #7c3aed;
 }
 
 * {
@@ -15,7 +45,7 @@
 
 body {
   margin: 0;
-  background: radial-gradient(circle at top left, #241a35, var(--bg-dark) 60%);
+  background: radial-gradient(circle at top left, var(--bg-glow), var(--bg-dark) 60%);
   min-height: 100vh;
 }
 
@@ -58,7 +88,7 @@ h1 {
   color: var(--text-dim);
   padding: 5px 12px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-soft);
   border: 1px solid var(--card-border);
 }
 
@@ -94,7 +124,7 @@ h2 {
   font-size: 14px;
   margin-top: 0;
   margin-bottom: 12px;
-  color: #e4defc;
+  color: var(--heading);
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -116,7 +146,7 @@ h2::before {
   font-weight: 600;
   margin-top: 12px;
   margin-bottom: 4px;
-  color: #d8d2e8;
+  color: var(--label);
 }
 
 .hint {
@@ -138,8 +168,8 @@ textarea {
   border: 1px solid var(--card-border);
   border-radius: 8px;
   font-size: 13px;
-  background: #14101c;
-  color: #f1f0f5;
+  background: var(--input-bg);
+  color: var(--text);
   outline: none;
   transition: border-color 0.15s;
   font-family: inherit;
@@ -174,7 +204,7 @@ input[readonly] {
 .btn-remove {
   background: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  color: #fca5a5;
+  color: var(--danger-text);
   border-radius: 8px;
   padding: 0 12px;
   cursor: pointer;
@@ -184,7 +214,7 @@ input[readonly] {
   margin-top: 8px;
   background: rgba(168, 85, 247, 0.12);
   border: 1px solid rgba(168, 85, 247, 0.4);
-  color: #d8b4fe;
+  color: var(--add-text);
   border-radius: 8px;
   padding: 7px 14px;
   cursor: pointer;
@@ -197,7 +227,7 @@ input[readonly] {
   gap: 10px;
   font-size: 13px;
   cursor: pointer;
-  color: #d8d2e8;
+  color: var(--label);
 }
 
 .toggle-row input {
@@ -220,8 +250,8 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
   padding: 9px 14px;
   border-radius: 8px;
   border: 1px solid var(--card-border);
-  background: #241a35;
-  color: #e4defc;
+  background: var(--button-bg);
+  color: var(--heading);
   cursor: pointer;
   font-size: 13px;
   white-space: nowrap;
@@ -255,7 +285,7 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 
 .log-box {
   margin-top: 12px;
-  background: #0b0713;
+  background: var(--log-bg);
   border: 1px solid var(--card-border);
   border-radius: 8px;
   padding: 12px;
@@ -266,12 +296,12 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 }
 
 .log-ok {
-  color: #86efac;
+  color: var(--ok-text);
   margin-bottom: 4px;
 }
 
 .log-fail {
-  color: #fca5a5;
+  color: var(--danger-text);
   margin-bottom: 4px;
 }
 
@@ -286,7 +316,7 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--card-border);
-  background: #14101c;
+  background: var(--input-bg);
   color: var(--text-dim);
   cursor: pointer;
   font-size: 13px;
@@ -294,7 +324,7 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 
 .choice-btn:hover {
   border-color: var(--accent-purple);
-  color: #e4defc;
+  color: var(--heading);
 }
 
 .choice-btn.active {
@@ -359,7 +389,7 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 .modal-close {
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  color: #fca5a5;
+  color: var(--danger-text);
   border-radius: 8px;
   width: 32px;
   height: 32px;
@@ -385,7 +415,7 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
   font-family: inherit;
   font-size: 13px;
   line-height: 1.6;
-  color: #d8d2e8;
+  color: var(--label);
   white-space: pre-wrap; /* Agar teks rapi dan enter tidak hilang */
   margin: 0;
 }
@@ -394,9 +424,16 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 .platform-threads { --platform-color: #e7e7e7; }
 .platform-instagram { --platform-color: #ec4899; }
 .platform-facebook { --platform-color: #3b82f6; }
+/* Kotak platform: pinggir berwarna penuh + isi warna muda agar teks jelas */
 section.platform-threads, section.platform-instagram, section.platform-facebook,
 .dashboard-panel.platform-threads, .dashboard-panel.platform-instagram {
-  border-left: 4px solid var(--platform-color);
+  border: 1.5px solid var(--platform-color);
+  background: color-mix(in srgb, var(--platform-color) 9%, var(--card-bg));
+}
+:root[data-theme="light"] .platform-threads { --platform-color: #111111; }
+:root[data-theme="light"] section.platform-threads,
+:root[data-theme="light"] .dashboard-panel.platform-threads {
+  background: color-mix(in srgb, #111111 5%, var(--card-bg));
 }
 section.platform-threads h2::before { background: #e7e7e7; }
 section.platform-instagram h2::before { background: linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6); }
@@ -421,7 +458,7 @@ section.platform-facebook h2::before { background: #3b82f6; }
 .calendar-chip.platform-instagram { background: linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6); color: #fff; }
 .calendar-chip.platform-facebook { background: #3b82f6; color: #fff; }
 .calendar-day { margin-bottom: 16px; }
-.calendar-day-title { font-size: 13px; font-weight: 700; color: #e4defc; margin-bottom: 8px; text-transform: capitalize; }
+.calendar-day-title { font-size: 13px; font-weight: 700; color: var(--heading); margin-bottom: 8px; text-transform: capitalize; }
 .calendar-row {
   display: flex; gap: 10px; align-items: center; padding: 8px 12px; margin-bottom: 6px;
   background: rgba(255,255,255,0.03); border: 1px solid var(--card-border);
@@ -431,3 +468,38 @@ section.platform-facebook h2::before { background: #3b82f6; }
 .calendar-time { font-weight: 700; min-width: 48px; }
 .calendar-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-status { color: var(--text-dim); font-size: 12px; }
+
+
+/* Panel monitoring */
+.dashboard-panel {
+  background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px;
+  padding: 16px 20px; margin-bottom: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.18);
+}
+.dash-header { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--heading); margin-bottom: 12px; }
+.live-badge { display: flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: 1px; color: var(--text-dim); }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px 2px rgba(34,197,94,0.6); }
+.dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dash-box { background: var(--surface-soft); border: 1px solid var(--card-border); border-radius: 10px; padding: 12px; }
+.dash-title { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; }
+.dash-text { font-size: 13px; color: var(--label); line-height: 1.6; }
+.dash-highlight { display: block; font-weight: 700; color: var(--heading); }
+
+/* Kalender bulanan beneran */
+.calendar-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.calendar-nav-title { flex: 1; text-align: center; font-size: 15px; font-weight: 700; color: var(--heading); text-transform: capitalize; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 16px; }
+.calendar-weekday { text-align: center; font-size: 11px; font-weight: 700; color: var(--text-dim); padding: 4px 0; }
+.calendar-cell {
+  min-height: 64px; border-radius: 10px; border: 1px solid var(--card-border);
+  background: var(--surface-soft); color: var(--text); cursor: pointer; padding: 6px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 13px;
+}
+.calendar-cell:hover { border-color: var(--accent-purple); }
+.calendar-cell.other-month { opacity: 0.35; }
+.calendar-cell.today { outline: 2px solid var(--accent-purple); outline-offset: -2px; }
+.calendar-cell.selected { background: color-mix(in srgb, var(--accent-purple) 22%, var(--card-bg)); border-color: var(--accent-purple); }
+.calendar-cell-day { font-weight: 700; }
+.calendar-dots { display: flex; gap: 4px; flex-wrap: wrap; }
+.calendar-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--platform-color, #a855f7); }
+.calendar-dot.platform-instagram { background: linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6); }
+.calendar-count { font-size: 10px; color: var(--text-dim); }
