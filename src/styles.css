@@ -427,13 +427,14 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 /* Kotak platform: pinggir berwarna penuh + isi warna muda agar teks jelas */
 section.platform-threads, section.platform-instagram, section.platform-facebook,
 .dashboard-panel.platform-threads, .dashboard-panel.platform-instagram {
-  border: 1.5px solid var(--platform-color);
-  background: color-mix(in srgb, var(--platform-color) 9%, var(--card-bg));
+  border: 2.5px solid var(--platform-color);
+  background: color-mix(in srgb, var(--platform-color) 20%, var(--card-bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--platform-color) 45%, transparent), 0 6px 24px color-mix(in srgb, var(--platform-color) 25%, transparent);
 }
 :root[data-theme="light"] .platform-threads { --platform-color: #111111; }
 :root[data-theme="light"] section.platform-threads,
 :root[data-theme="light"] .dashboard-panel.platform-threads {
-  background: color-mix(in srgb, #111111 5%, var(--card-bg));
+  background: color-mix(in srgb, #111111 10%, var(--card-bg));
 }
 section.platform-threads h2::before { background: #e7e7e7; }
 section.platform-instagram h2::before { background: linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6); }
