@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.4.4 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.5.0 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -50,13 +50,36 @@ B. INSTAGRAM API (Instagram Login, tanpa Facebook Page)
       - nama_feed_link.txt                 (link affiliate untuk auto-DM)
       PNG DITOLAK API Instagram, konversi dulu ke .jpg.
 
-C. CLOUDFLARE R2 (Untuk Hosting Gambar/Video Sementara)
+C. FACEBOOK HALAMAN (Pages API)
+   1. Di developers.facebook.com, buat/pakai aplikasi dengan use case
+      Pages (Kelola Halaman). Izin yang dibutuhkan:
+      pages_manage_posts, pages_read_engagement, pages_show_list,
+      dan publish_video untuk video/reels.
+   2. Ambil User Access Token long-lived dari Graph API Explorer
+      (pilih aplikasi Anda, tambahkan izin di atas, Generate Access
+      Token, lalu tukar jadi long-lived).
+   3. Panggil /me/accounts dengan token itu: hasilnya daftar Halaman
+      beserta Page ID dan Page Access Token tiap Halaman. Page token
+      dari user token long-lived tidak kedaluwarsa sendiri.
+   4. Isi Page ID + Page Access Token di aplikasi, klik tombol
+      "Cek Token Facebook" untuk memastikan nama Halaman yang benar.
+   5. Bahan masuk subfolder queue/facebook. Penamaan:
+      - nama.txt                            (postingan teks, link boleh)
+      - nama_feed.txt + nama_feed.jpg/png   (satu foto, PNG diterima)
+      - nama_feed.txt + nama_feed_slide1.jpg + nama_feed_slide2.jpg
+                                            (multi-foto)
+      - nama_video.txt + nama_video.mp4     (video feed)
+      - nama_reels.txt + nama_reels.mp4     (reels, vertikal 9:16)
+      - nama_feed_link.txt                  (link affiliate, ditempel
+                                             di balasan komentar trigger)
+
+D. CLOUDFLARE R2 (Untuk Hosting Gambar/Video Sementara)
    1. Account ID: Dari dashboard Cloudflare -> R2 -> Kanan atas.
    2. Access Key ID & Secret Access Key: Dari menu "Manage R2 API Tokens".
    3. Nama Bucket: Nama wadah yang Anda buat (misal: "threads-media").
    4. Public URL Base: URL subdomain R2.dev (misal: https://pub-xxx.r2.dev).
 
-D. GEMINI API KEY (Untuk Balasan AI)
+E. GEMINI API KEY (Untuk Balasan AI)
    1. Dapatkan gratis dari: https://aistudio.google.com/app/apikey
    2. Bisa isi lebih dari 1 key. Jika key pertama limit, otomatis pakai key kedua.
 
@@ -64,11 +87,10 @@ D. GEMINI API KEY (Untuk Balasan AI)
 BAGIAN 2: PERSIAPAN FOLDER & PROGRAM
 ---------------------------------------------------------
 1. Folder Queue  : Akar wadah bahan. Bahan masuk subfolder per platform:
-   "threads" untuk Threads, "instagram" untuk Instagram (dibuat otomatis
-   oleh Setup Otomatis, bersama subfolder "facebook" untuk tahap 3).
+   "threads" untuk Threads, "instagram" untuk Instagram, "facebook"
+   untuk Facebook Halaman (dibuat otomatis oleh Setup Otomatis).
    Bila subfolder platform tidak ada, akar queue yang dibaca.
 2. Folder Posted : Akar arsip file yang SUKSES tayang (subfolder sama).
-Catatan: channel Facebook Halaman belum aktif (tahap 3).
 3. Path node.exe : Klik tombol "Deteksi Otomatis".
 4. Folder Proyek : Buat folder khusus (Misal: C:\\BotThreads). 
 WAJIB: Klik tombol "⚡ Setup Otomatis" setelah Folder Proyek dipilih.
@@ -122,7 +144,8 @@ BAGIAN 5: MENGATUR JADWAL & MENGAKTIFKAN BOT
 ---------------------------------------------------------
 - Format Jam: Wajib 24 Jam (Contoh: 07:00, 14:30).
 - Klik tombol Ungu "▶ Aktifkan Bot (Simpan & Terapkan)" agar jadwal jalan di latar belakang.
-  Tombol ini memasang jadwal semua channel yang AKTIF (Threads + Instagram)
+  Tombol ini memasang jadwal semua channel yang AKTIF (Threads +
+  Instagram + Facebook)
   dan mencabut jadwal channel yang NONAKTIF.
 - Tombol "Cek Token" memeriksa token masih hidup atau tidak tanpa posting.
 - Klik tombol Merah "⏹ Matikan Bot (OFF)" jika ingin menyetop seluruh operasi bot sementara.
@@ -141,6 +164,7 @@ bahan konten. Satu konten = satu paket file dengan nama dasar sama.
 FOLDER TUJUAN (di dalam folder queue yang dipilih di aplikasi):
 - Threads   -> queue/threads
 - Instagram -> queue/instagram
+- Facebook  -> queue/facebook
 Jangan taruh bahan di folder queue utama, tidak akan dibaca.
 Satu jam posting = satu konten tayang per platform.
 Urutan tayang = date modified file PALING TUA duluan. File lama yang
@@ -172,6 +196,17 @@ Nama dasar bebas, yang wajib adalah akhirannya: _feed, _reels,
 _story, _slide(angka), _link. Contoh paket carousel:
   skincare_feed.txt, skincare_feed_slide1.jpg, skincare_feed_slide2.jpg,
   skincare_feed_slide3.jpg, skincare_feed_link.txt
+
+FACEBOOK HALAMAN (caption bisa panjang; gambar JPG/PNG diterima):
+- Teks saja     : nama.txt (link di dalam teks boleh)
+- Satu foto     : nama_feed.txt + nama_feed.jpg (atau .png)
+- Multi-foto    : nama_feed.txt + nama_feed_slide1.jpg +
+                  nama_feed_slide2.jpg ...
+- Video feed    : nama_video.txt + nama_video.mp4
+- Reels         : nama_reels.txt + nama_reels.mp4
+                  (vertikal 9:16, 1080x1920, durasi 3-90 detik)
+- Link affiliate: nama_feed_link.txt (isi link; ditempel di balasan
+                  komentar kata kunci, misal "link")
 
 ATURAN CAPTION:
 - File .txt berisi caption persis seperti akan tampil, UTF-8.
@@ -211,6 +246,7 @@ interface Profile {
   ai_reply_enabled: boolean;
   ai_reply_threads_enabled: boolean | null;
   ai_reply_instagram_enabled: boolean | null;
+  ai_reply_facebook_enabled: boolean | null;
   queue_folder: string;
   posted_folder: string;
   node_exe_path: string;
@@ -234,10 +270,17 @@ interface DashboardState {
   ig_last_post_time: string | null;
   ig_queue_count: number;
   ig_next_in_queue: string | null;
+  fb_last_post_id: string | null;
+  fb_last_post_type: string | null;
+  fb_last_post_time: string | null;
+  fb_queue_count: number;
+  fb_next_in_queue: string | null;
   queue_threads: string[];
   queue_instagram: string[];
+  queue_facebook: string[];
   posted_threads: PostedEntry[];
   posted_instagram: PostedEntry[];
+  posted_facebook: PostedEntry[];
 }
 
 interface PostedEntry {
@@ -270,11 +313,11 @@ const EMPTY_CONFIG: Profile = {
     facebook: { enabled: false, page_id: "", page_access_token: "" },
   },
   r2: { account_id: "", access_key_id: "", secret_access_key: "", bucket_name: "", public_url_base: "" },
-  gemini_api_keys: [""], ai_reply_enabled: false, ai_reply_threads_enabled: null, ai_reply_instagram_enabled: null, queue_folder: "", posted_folder: "", node_exe_path: "", project_folder: "",
+  gemini_api_keys: [""], ai_reply_enabled: false, ai_reply_threads_enabled: null, ai_reply_instagram_enabled: null, ai_reply_facebook_enabled: null, queue_folder: "", posted_folder: "", node_exe_path: "", project_folder: "",
   schedule: {
     threads: { poster_times: ["07:00"], reply_checker_interval_minutes: 5, comment_responder_interval_minutes: 15, refresh_token_day: "MON", refresh_token_time: "03:00" },
     instagram: { poster_times: ["08:00"], refresh_token_day: "MON", refresh_token_time: "03:30" },
-    facebook: { poster_times: [], refresh_token_day: "", refresh_token_time: "" },
+    facebook: { poster_times: ["09:00"], refresh_token_day: "", refresh_token_time: "" },
   },
   ai_style_preset: "ramah_sopan", ai_max_sentences: 2, ai_custom_instruction: "",
 };
@@ -303,7 +346,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.4.4";
+const APP_BUILD = "akariupost-v0.5.0";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -404,7 +447,7 @@ export default function App() {
   const [showNewProfileForm, setShowNewProfileForm] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [tokenCheck, setTokenCheck] = useState<{ threads: string; instagram: string }>({ threads: "", instagram: "" });
+  const [tokenCheck, setTokenCheck] = useState<{ threads: string; instagram: string; facebook: string }>({ threads: "", instagram: "", facebook: "" });
   const [checkingToken, setCheckingToken] = useState<string>("");
 
   function normalizeProfile(loaded: Profile): Profile {
@@ -421,9 +464,11 @@ export default function App() {
     if (!loaded.schedule.instagram.poster_times || loaded.schedule.instagram.poster_times.length === 0) loaded.schedule.instagram.poster_times = ["08:00"];
     if (!loaded.schedule.instagram.refresh_token_day) loaded.schedule.instagram.refresh_token_day = "MON";
     if (!loaded.schedule.instagram.refresh_token_time) loaded.schedule.instagram.refresh_token_time = "03:30";
+    if (!loaded.schedule.facebook.poster_times || loaded.schedule.facebook.poster_times.length === 0) loaded.schedule.facebook.poster_times = ["09:00"];
     // Profil lama: sakelar per platform mengikuti sakelar bersama.
     if (loaded.ai_reply_threads_enabled === null || loaded.ai_reply_threads_enabled === undefined) loaded.ai_reply_threads_enabled = !!loaded.ai_reply_enabled;
     if (loaded.ai_reply_instagram_enabled === null || loaded.ai_reply_instagram_enabled === undefined) loaded.ai_reply_instagram_enabled = !!loaded.ai_reply_enabled;
+    if (loaded.ai_reply_facebook_enabled === null || loaded.ai_reply_facebook_enabled === undefined) loaded.ai_reply_facebook_enabled = !!loaded.ai_reply_enabled;
     return loaded;
   }
 
@@ -508,6 +553,7 @@ export default function App() {
         ...config.schedule,
         threads: { ...config.schedule.threads, poster_times: config.schedule.threads.poster_times.filter((t) => t.trim() !== "") },
         instagram: { ...config.schedule.instagram, poster_times: config.schedule.instagram.poster_times.filter((t) => t.trim() !== "") },
+        facebook: { ...config.schedule.facebook, poster_times: config.schedule.facebook.poster_times.filter((t) => t.trim() !== "") },
       },
     };
   }
@@ -564,13 +610,15 @@ export default function App() {
     } catch (err) { setStatus(`${err}`); }
   }
 
-  async function handleCheckToken(channel: "threads" | "instagram") {
-    const token = channel === "threads" ? config.channels.threads.access_token : config.channels.instagram.access_token;
+  async function handleCheckToken(channel: "threads" | "instagram" | "facebook") {
+    const token = channel === "threads" ? config.channels.threads.access_token
+      : channel === "instagram" ? config.channels.instagram.access_token
+      : config.channels.facebook.page_access_token;
     setCheckingToken(channel);
     setTokenCheck((prev) => ({ ...prev, [channel]: "Mengecek..." }));
     try {
       const result = await invoke<TokenCheckResult>("check_token", { channel, accessToken: token, nodeExePath: config.node_exe_path });
-      const idInfo = result.ok && result.user_id ? ` User ID: ${result.user_id}` : "";
+      const idInfo = result.ok && result.user_id ? (channel === "facebook" ? ` Page ID: ${result.user_id}` : ` User ID: ${result.user_id}`) : "";
       setTokenCheck((prev) => ({ ...prev, [channel]: `${result.ok ? "✅" : "❌"} ${result.message}${idInfo}` }));
     } catch (err) {
       setTokenCheck((prev) => ({ ...prev, [channel]: `❌ ${err}` }));
@@ -715,8 +763,8 @@ export default function App() {
           </button>
           
           <div className="status-indicator">
-            <span className={`status-dot ${((config.channels.threads.enabled && config.channels.threads.access_token) || (config.channels.instagram.enabled && config.channels.instagram.access_token)) && config.node_exe_path && config.project_folder ? "active" : ""}`} />
-            {((config.channels.threads.enabled && config.channels.threads.access_token) || (config.channels.instagram.enabled && config.channels.instagram.access_token)) && config.node_exe_path && config.project_folder ? "Siap Jalan" : "Belum Lengkap"}
+            <span className={`status-dot ${((config.channels.threads.enabled && config.channels.threads.access_token) || (config.channels.instagram.enabled && config.channels.instagram.access_token) || (config.channels.facebook.enabled && config.channels.facebook.page_access_token)) && config.node_exe_path && config.project_folder ? "active" : ""}`} />
+            {((config.channels.threads.enabled && config.channels.threads.access_token) || (config.channels.instagram.enabled && config.channels.instagram.access_token) || (config.channels.facebook.enabled && config.channels.facebook.page_access_token)) && config.node_exe_path && config.project_folder ? "Siap Jalan" : "Belum Lengkap"}
           </div>
         </div>
       </div>
@@ -732,8 +780,10 @@ export default function App() {
         const items: CalendarItem[] = [
           ...(config.channels.threads.enabled ? projectQueue(dashboard?.queue_threads || [], config.schedule.threads.poster_times, "threads") : []),
           ...(config.channels.instagram.enabled ? projectQueue(dashboard?.queue_instagram || [], config.schedule.instagram.poster_times, "instagram") : []),
+          ...(config.channels.facebook.enabled ? projectQueue(dashboard?.queue_facebook || [], config.schedule.facebook.poster_times, "facebook") : []),
           ...(dashboard?.posted_threads || []).filter((e) => e.posted_at).map((e) => ({ platform: "threads" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
           ...(dashboard?.posted_instagram || []).filter((e) => e.posted_at).map((e) => ({ platform: "instagram" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
+          ...(dashboard?.posted_facebook || []).filter((e) => e.posted_at).map((e) => ({ platform: "facebook" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
         ].sort((a, b) => a.when.getTime() - b.when.getTime());
         const byDay = new Map<string, CalendarItem[]>();
         for (const it of items) {
@@ -926,6 +976,39 @@ export default function App() {
         </div>
       </div>
 
+      {/* DASHBOARD FACEBOOK */}
+      <div className="dashboard-panel platform-facebook">
+        <div className="dash-header">
+          Monitoring Facebook <div className="live-badge"><span className="live-dot"></span> REAL-TIME</div>
+        </div>
+        <div className="dash-grid">
+          <div className="dash-box">
+            <div className="dash-title">Terakhir Tayang</div>
+            <div className="dash-text">
+              {dashboard?.fb_last_post_id ? (
+                <>
+                  <span className="dash-highlight">ID: {dashboard.fb_last_post_id}</span>
+                  Tipe: {dashboard.fb_last_post_type === "jualan" ? "🛒 Jualan" : "💬 Umum"}<br/>
+                  Pada: {formatReadableDate(dashboard.fb_last_post_time || "")}
+                </>
+              ) : "Belum ada post tayang"}
+            </div>
+          </div>
+          <div className="dash-box">
+            <div className="dash-title">Antrean Selanjutnya</div>
+            <div className="dash-text">
+              {dashboard?.fb_queue_count && dashboard.fb_queue_count > 0 ? (
+                <>
+                  <span className="dash-highlight">Ada {dashboard.fb_queue_count} konten antre</span>
+                  Target: "{dashboard.fb_next_in_queue}"<br/>
+                  Jam: <span style={{color: "#86efac"}}>{config.channels.facebook.enabled ? getNextScheduleInfo(config.schedule.facebook.poster_times) : "Channel nonaktif"}</span>
+                </>
+              ) : "Antrean kosong, mohon isi Queue/facebook"}
+            </div>
+          </div>
+        </div>
+      </div>
+
       <section>
         <h2>Profil Akun</h2>
         <ChoiceButtons options={profileList.map((p) => ({ value: p.id, label: p.name || "(tanpa nama)" }))} value={config.id} onChange={handleSwitchProfile} />
@@ -999,11 +1082,24 @@ export default function App() {
       </section>
 
       <section className="platform-facebook">
-        <h2>Channel Facebook Halaman <span className="hint">(tahap 3 — belum aktif)</span></h2>
-        <label className="field-label">Facebook Page ID</label>
-        <input type="text" disabled value={config.channels.facebook.page_id} placeholder="Belum aktif" />
+        <h2>Channel Facebook Halaman</h2>
+        <label className="toggle-row">
+          <input type="checkbox" checked={config.channels.facebook.enabled} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, facebook: { ...config.channels.facebook, enabled: e.target.checked } } })} />
+          <span>{config.channels.facebook.enabled ? "AKTIF" : "NONAKTIF"}</span>
+        </label>
+        <label className="field-label" style={{ marginTop: 12 }}>Facebook Page ID</label>
+        <input type="text" value={config.channels.facebook.page_id} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, facebook: { ...config.channels.facebook, page_id: e.target.value } } })} />
         <label className="field-label">Facebook Page Access Token</label>
-        <input type="password" disabled value={config.channels.facebook.page_access_token} placeholder="Belum aktif" />
+        <input type="password" value={config.channels.facebook.page_access_token} onChange={(e) => setConfig({ ...config, channels: { ...config.channels, facebook: { ...config.channels.facebook, page_access_token: e.target.value } } })} />
+        <div className="key-input-group" style={{ marginTop: 8 }}>
+          <button type="button" onClick={() => handleCheckToken("facebook")} disabled={checkingToken !== ""}>
+            {checkingToken === "facebook" ? "Mengecek..." : "🔍 Cek Token Facebook"}
+          </button>
+        </div>
+        {tokenCheck.facebook && <p className="hint" style={{ marginTop: 6 }}>{tokenCheck.facebook}</p>}
+        <span className="hint" style={{ marginTop: 6 }}>
+          Bahan masuk subfolder queue/facebook: nama.txt (teks), nama_feed.jpg/png (satu foto), nama_feed_slide1.jpg (multi-foto), nama_video.mp4 (video feed), nama_reels.mp4 (reels), nama_feed_link.txt untuk link di balasan komentar.
+        </span>
       </section>
 
       <section>
@@ -1044,14 +1140,18 @@ export default function App() {
         <h2>Balasan Komentar Otomatis (AI)</h2>
         <span className="hint">Sakelar terpisah per platform. Gaya bahasa di bawah dipakai bersama.</span>
         <label className="toggle-row platform-threads" style={{ marginTop: 10 }}>
-          <input type="checkbox" checked={!!config.ai_reply_threads_enabled} onChange={(e) => setConfig({ ...config, ai_reply_threads_enabled: e.target.checked, ai_reply_enabled: e.target.checked || !!config.ai_reply_instagram_enabled })} />
+          <input type="checkbox" checked={!!config.ai_reply_threads_enabled} onChange={(e) => setConfig({ ...config, ai_reply_threads_enabled: e.target.checked, ai_reply_enabled: e.target.checked || !!config.ai_reply_instagram_enabled || !!config.ai_reply_facebook_enabled })} />
           <span>Threads: {config.ai_reply_threads_enabled ? "AKTIF" : "NONAKTIF"}</span>
         </label>
         <label className="toggle-row platform-instagram" style={{ marginTop: 8 }}>
-          <input type="checkbox" checked={!!config.ai_reply_instagram_enabled} onChange={(e) => setConfig({ ...config, ai_reply_instagram_enabled: e.target.checked, ai_reply_enabled: e.target.checked || !!config.ai_reply_threads_enabled })} />
+          <input type="checkbox" checked={!!config.ai_reply_instagram_enabled} onChange={(e) => setConfig({ ...config, ai_reply_instagram_enabled: e.target.checked, ai_reply_enabled: e.target.checked || !!config.ai_reply_threads_enabled || !!config.ai_reply_facebook_enabled })} />
           <span>Instagram: {config.ai_reply_instagram_enabled ? "AKTIF" : "NONAKTIF"}</span>
         </label>
-        {(config.ai_reply_threads_enabled || config.ai_reply_instagram_enabled) && (
+        <label className="toggle-row platform-facebook" style={{ marginTop: 8 }}>
+          <input type="checkbox" checked={!!config.ai_reply_facebook_enabled} onChange={(e) => setConfig({ ...config, ai_reply_facebook_enabled: e.target.checked, ai_reply_enabled: e.target.checked || !!config.ai_reply_threads_enabled || !!config.ai_reply_instagram_enabled })} />
+          <span>Facebook: {config.ai_reply_facebook_enabled ? "AKTIF" : "NONAKTIF"}</span>
+        </label>
+        {(config.ai_reply_threads_enabled || config.ai_reply_instagram_enabled || config.ai_reply_facebook_enabled) && (
           <>
             <label className="field-label" style={{ marginTop: 16 }}>Gaya Bahasa</label>
             <ChoiceButtons options={STYLE_PRESET_OPTIONS} value={config.ai_style_preset} onChange={(v) => setConfig({ ...config, ai_style_preset: v })} />
@@ -1113,7 +1213,7 @@ export default function App() {
         <input type="number" min={1} value={config.schedule.threads.reply_checker_interval_minutes} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, reply_checker_interval_minutes: Number(e.target.value) } } })} />
 
         <label className="field-label">Interval Comment Responder (menit)</label>
-        <input type="number" min={1} disabled={!config.ai_reply_threads_enabled && !config.ai_reply_instagram_enabled} value={config.schedule.threads.comment_responder_interval_minutes} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, comment_responder_interval_minutes: Number(e.target.value) } } })} />
+        <input type="number" min={1} disabled={!config.ai_reply_threads_enabled && !config.ai_reply_instagram_enabled && !config.ai_reply_facebook_enabled} value={config.schedule.threads.comment_responder_interval_minutes} onChange={(e) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, comment_responder_interval_minutes: Number(e.target.value) } } })} />
 
         <label className="field-label">Refresh Token (Hari & Jam)</label>
         <ChoiceButtons options={HARI_OPTIONS} value={config.schedule.threads.refresh_token_day} onChange={(v) => setConfig({ ...config, schedule: { ...config.schedule, threads: { ...config.schedule.threads, refresh_token_day: v } } })} />
@@ -1147,6 +1247,27 @@ export default function App() {
         </div>
         <span className="hint" style={{ marginTop: 6 }}>
           Bedakan jam refresh dari Threads agar .env tidak ditulis bersamaan. Responder Instagram (trigger, auto-DM, AI) mengikuti sakelar Balasan Komentar Instagram dan interval Comment Responder.
+        </span>
+      </section>
+
+      <section className="platform-facebook">
+        <h2>Jadwal Facebook (Windows Task Scheduler)</h2>
+        <label className="field-label">Jam Posting (Format 24 Jam)</label>
+        {config.schedule.facebook.poster_times.map((time, index) => (
+          <div className="key-input-group" key={index} style={{ marginBottom: 6 }}>
+            <input type="text" maxLength={5} placeholder="09:00" value={time} onChange={(e) => {
+              const arr = [...config.schedule.facebook.poster_times]; arr[index] = e.target.value; setConfig({ ...config, schedule: { ...config.schedule, facebook: { ...config.schedule.facebook, poster_times: arr } } });
+            }} />
+            {config.schedule.facebook.poster_times.length > 1 && (
+              <button type="button" className="btn-remove" onClick={() => {
+                const arr = config.schedule.facebook.poster_times.filter((_, i) => i !== index); setConfig({ ...config, schedule: { ...config.schedule, facebook: { ...config.schedule.facebook, poster_times: arr.length > 0 ? arr : ["09:00"] } } });
+              }}>✕</button>
+            )}
+          </div>
+        ))}
+        <button type="button" className="btn-add" onClick={() => setConfig({ ...config, schedule: { ...config.schedule, facebook: { ...config.schedule.facebook, poster_times: [...config.schedule.facebook.poster_times, "19:00"] } } })}>+ Tambah Jam</button>
+        <span className="hint" style={{ marginTop: 6 }}>
+          Page token long-lived tidak kedaluwarsa sendiri, jadi tidak ada refresh token Facebook. Responder Facebook (trigger + AI) mengikuti sakelar Balasan Komentar Facebook dan interval Comment Responder.
         </span>
       </section>
 
