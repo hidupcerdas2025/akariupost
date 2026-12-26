@@ -1,6 +1,6 @@
 [package]
 name = "akariupost"
-version = "0.3.5"
+version = "0.3.6"
 description = "Aplikasi desktop AkariuPost"
 edition = "2021"
 
