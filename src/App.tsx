@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.4.3 (THREADS + INSTAGRAM)
+            AKARIUPOST v0.4.4 (THREADS + INSTAGRAM)
 =========================================================
 
 DAFTAR ISI:
@@ -303,7 +303,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.4.3";
+const APP_BUILD = "akariupost-v0.4.4";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -385,6 +385,7 @@ export default function App() {
   const [interaksiBusy, setInteraksiBusy] = useState(false);
   const [interaksiStatus, setInteraksiStatus] = useState("");
   const [interaksiTerjemahan, setInteraksiTerjemahan] = useState<Record<string, string>>({});
+  const [interaksiManualText, setInteraksiManualText] = useState<Record<string, string>>({});
   const [interaksiDone, setInteraksiDone] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("akariupost-interaksi-done") || "[]"); } catch { return []; }
   });
@@ -633,9 +634,10 @@ export default function App() {
       setInteraksiManualId("");
       setInteraksiStatus("Postingan ditambahkan. Klik Buat Draf AI untuk menyiapkan balasannya.");
     } catch (err) {
-      setInteraksiPosts([{ id: postId, username: null, text: null, permalink: raw.startsWith("http") ? raw : null, timestamp: null }, ...interaksiPosts]);
+      const um = raw.match(/threads\.(?:net|com)\/@([^/]+)\/post\//);
+      setInteraksiPosts([{ id: postId, username: um ? um[1] : null, text: null, permalink: raw.startsWith("http") ? raw : null, timestamp: null }, ...interaksiPosts]);
       setInteraksiManualId("");
-      setInteraksiStatus(`Detail postingan tidak terbaca (${err}), tapi ID-nya sudah ditambahkan. Tulis draf sendiri lalu kirim, atau buka linknya untuk membaca isinya.`);
+      setInteraksiStatus(`Isi postingan tidak terbaca dari API (${err}). Tempel isi postingannya di kolom di kartu itu, lalu Buat Draf AI seperti biasa.`);
     }
     setInteraksiBusy(false);
   };
@@ -643,7 +645,7 @@ export default function App() {
   const handleInteraksiDraft = async (post: ThreadsPostItem) => {
     setInteraksiBusy(true); setInteraksiStatus("Gemini sedang membuat draf...");
     const style = STYLE_PRESET_OPTIONS.find((o) => o.value === config.ai_style_preset)?.label || "ramah";
-    const prompt = `Kamu membantu membalas postingan Threads orang lain sebagai akun brand. Gaya bahasa: ${style}. Maksimal ${config.ai_max_sentences} kalimat, total di bawah 450 karakter. Balasan harus nyambung dengan isi postingan, terasa manusia, tidak jualan, tidak pakai hashtag, jangan mengaku AI. PENTING: tulis balasan dalam bahasa yang SAMA dengan bahasa postingan (postingan Inggris dibalas Inggris, Indonesia dibalas Indonesia). ${config.ai_custom_instruction || ""}\n\nPostingan dari @${post.username || "seseorang"}:\n"${post.text || ""}"\n\nTulis balasannya saja, tanpa tanda kutip.`;
+    const prompt = `Kamu membantu membalas postingan Threads orang lain sebagai akun brand. Gaya bahasa: ${style}. Maksimal ${config.ai_max_sentences} kalimat, total di bawah 450 karakter. Balasan harus nyambung dengan isi postingan, terasa manusia, tidak jualan, tidak pakai hashtag, jangan mengaku AI. PENTING: tulis balasan dalam bahasa yang SAMA dengan bahasa postingan (postingan Inggris dibalas Inggris, Indonesia dibalas Indonesia). ${config.ai_custom_instruction || ""}\n\nPostingan dari @${post.username || "seseorang"}:\n"${post.text || interaksiManualText[post.id] || ""}"\n\nTulis balasannya saja, tanpa tanda kutip.`;
     try {
       const draft = await invoke<string>("gemini_draft", { geminiApiKeys: config.gemini_api_keys, nodeExePath: config.node_exe_path, prompt });
       setInteraksiDrafts({ ...interaksiDrafts, [post.id]: draft });
@@ -653,13 +655,14 @@ export default function App() {
   };
 
   const handleInteraksiTranslate = async (post: ThreadsPostItem) => {
-    if (!post.text) { setInteraksiStatus("Postingan ini tidak ada teksnya untuk diterjemahkan."); return; }
+    const teksPost = post.text || interaksiManualText[post.id] || "";
+    if (!teksPost) { setInteraksiStatus("Tempel isi postingannya dulu di kolom yang tersedia, baru diterjemahkan."); return; }
     setInteraksiBusy(true); setInteraksiStatus("Menerjemahkan...");
     try {
       const hasil = await invoke<string>("gemini_draft", {
         geminiApiKeys: config.gemini_api_keys,
         nodeExePath: config.node_exe_path,
-        prompt: `Terjemahkan teks postingan Threads berikut ke Bahasa Indonesia yang natural. Tulis terjemahannya saja, tanpa penjelasan. Kalau teksnya sudah Bahasa Indonesia, tulis ulang apa adanya.\n\n"${post.text}"`,
+        prompt: `Terjemahkan teks postingan Threads berikut ke Bahasa Indonesia yang natural. Tulis terjemahannya saja, tanpa penjelasan. Kalau teksnya sudah Bahasa Indonesia, tulis ulang apa adanya.\n\n"${teksPost}"`,
       });
       setInteraksiTerjemahan({ ...interaksiTerjemahan, [post.id]: hasil });
       setInteraksiStatus("Terjemahan tampil di bawah postingan.");
@@ -831,7 +834,12 @@ export default function App() {
           {interaksiPosts.map((post) => (
             <div key={post.id} className="dashboard-panel platform-threads" style={{ marginTop: 12 }}>
               <div className="dash-title">@{post.username || "postingan manual"}{post.timestamp ? ` · ${formatReadableDate(post.timestamp)}` : ""}</div>
-              <div className="dash-text">{post.text || "(teks tidak tersedia, buka linknya untuk membaca)"}</div>
+              {post.text ? <div className="dash-text">{post.text}</div> : (
+                <div className="field">
+                  <label>Isi postingan (salin dari Threads, tempel di sini)</label>
+                  <textarea rows={3} value={interaksiManualText[post.id] || ""} onChange={(e) => setInteraksiManualText({ ...interaksiManualText, [post.id]: e.target.value })} placeholder="Tempel teks postingan orang itu di sini supaya draf AI-nya nyambung" />
+                </div>
+              )}
               {post.permalink && <div className="hint">{post.permalink}</div>}
               {interaksiTerjemahan[post.id] && <div className="dash-text" style={{ marginTop: 8, fontStyle: "italic" }}>🌐 {interaksiTerjemahan[post.id]}</div>}
               <div className="field" style={{ marginTop: 8 }}>
