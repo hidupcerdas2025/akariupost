@@ -3,7 +3,7 @@
 // main.rs
 // Backend Tauri AkariuPost: profil brand tiga channel + dashboard.
 // Tahap 1: Threads (terbukti live). Tahap 2: Instagram aktif.
-// Facebook Halaman menyusul tahap 3.
+// Tahap 3: Facebook Halaman.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -35,6 +35,8 @@ const SCRIPT_REPLY_MANUAL: &str = include_str!("../scripts/reply-manual.js");
 const SCRIPT_IG_POSTER: &str = include_str!("../scripts/ig-poster.js");
 const SCRIPT_IG_RESPONDER: &str = include_str!("../scripts/ig-responder.js");
 const SCRIPT_IG_REFRESH_TOKEN: &str = include_str!("../scripts/ig-refresh-token.js");
+const SCRIPT_FB_POSTER: &str = include_str!("../scripts/fb-poster.js");
+const SCRIPT_FB_RESPONDER: &str = include_str!("../scripts/fb-responder.js");
 const SCRIPT_TRIGGER_RULES: &str = include_str!("../scripts/trigger-rules.json");
 const SCRIPT_PACKAGE_JSON: &str = include_str!("../scripts/package.json");
 
@@ -50,10 +52,8 @@ struct R2Config {
     public_url_base: String,
 }
 
-// Satu profil = satu brand dengan tiga channel. Threads dan Instagram
-// aktif; Facebook Halaman (tahap 3) sudah punya tempat di struktur data
-// + UI, tetapi belum dipakai script apa pun. Tiap channel boleh memakai
-// akun yang berbeda.
+// Satu profil = satu brand dengan tiga channel (Threads, Instagram,
+// Facebook Halaman). Tiap channel boleh memakai akun yang berbeda.
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 struct ChannelAccount {
@@ -88,9 +88,11 @@ struct ThreadsSchedule {
     refresh_token_time: String,
 }
 
-// Jadwal channel non-Threads (Instagram tahap 2; Facebook tahap 3).
-// Responder IG mengikuti toggle AI bersama + interval comment responder
-// Threads, jadi tidak ada field interval terpisah di sini.
+// Jadwal channel non-Threads (Instagram, Facebook). Responder IG/FB
+// mengikuti sakelar AI per platform + interval comment responder
+// Threads, jadi tidak ada field interval terpisah di sini. Facebook
+// tidak memakai refresh token (Page token long-lived tidak kedaluwarsa
+// sendiri), field refresh-nya dibiarkan kosong.
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 struct ChannelSchedule {
@@ -120,6 +122,7 @@ struct Profile {
     // field ini: None berarti mengikuti ai_reply_enabled bersama.
     ai_reply_threads_enabled: Option<bool>,
     ai_reply_instagram_enabled: Option<bool>,
+    ai_reply_facebook_enabled: Option<bool>,
     queue_folder: String,
     posted_folder: String,
     node_exe_path: String,
@@ -155,11 +158,18 @@ struct DashboardState {
     ig_last_post_time: Option<String>,
     ig_queue_count: usize,
     ig_next_in_queue: Option<String>,
+    fb_last_post_id: Option<String>,
+    fb_last_post_type: Option<String>,
+    fb_last_post_time: Option<String>,
+    fb_queue_count: usize,
+    fb_next_in_queue: Option<String>,
     // Untuk tab Kalender: antrean terurut (tertua dulu) + riwayat tayang.
     queue_threads: Vec<String>,
     queue_instagram: Vec<String>,
+    queue_facebook: Vec<String>,
     posted_threads: Vec<PostedEntry>,
     posted_instagram: Vec<PostedEntry>,
+    posted_facebook: Vec<PostedEntry>,
 }
 
 #[derive(Serialize, Clone)]
@@ -176,6 +186,9 @@ impl Profile {
     }
     fn ai_reply_instagram(&self) -> bool {
         self.ai_reply_instagram_enabled.unwrap_or(self.ai_reply_enabled)
+    }
+    fn ai_reply_facebook(&self) -> bool {
+        self.ai_reply_facebook_enabled.unwrap_or(self.ai_reply_enabled)
     }
 }
 
@@ -202,6 +215,7 @@ fn default_profile(name: &str) -> Profile {
     p.schedule.instagram.refresh_token_day = "MON".to_string();
     // Beda jam dari refresh Threads agar dua script tidak menulis .env bersamaan.
     p.schedule.instagram.refresh_token_time = "03:30".to_string();
+    p.schedule.facebook.poster_times = vec!["09:00".to_string()];
     p.ai_style_preset = "ramah_sopan".to_string();
     p.ai_max_sentences = 2;
     p
@@ -372,11 +386,13 @@ fn sync_env_file(profile: &Profile) -> Result<(), String> {
     let gemini_keys_joined = profile.gemini_api_keys.join(",");
 
     let content = format!(
-        "THREADS_USER_ID={}\nTHREADS_ACCESS_TOKEN={}\nIG_USER_ID={}\nIG_ACCESS_TOKEN={}\nR2_ACCOUNT_ID={}\nR2_ACCESS_KEY_ID={}\nR2_SECRET_ACCESS_KEY={}\nR2_BUCKET_NAME={}\nR2_PUBLIC_URL_BASE={}\nGEMINI_API_KEYS={}\nQUEUE_FOLDER={}\nPOSTED_FOLDER={}\nQUEUE_FOLDER_IG={}\nPOSTED_FOLDER_IG={}\n",
+        "THREADS_USER_ID={}\nTHREADS_ACCESS_TOKEN={}\nIG_USER_ID={}\nIG_ACCESS_TOKEN={}\nFB_PAGE_ID={}\nFB_PAGE_ACCESS_TOKEN={}\nR2_ACCOUNT_ID={}\nR2_ACCESS_KEY_ID={}\nR2_SECRET_ACCESS_KEY={}\nR2_BUCKET_NAME={}\nR2_PUBLIC_URL_BASE={}\nGEMINI_API_KEYS={}\nQUEUE_FOLDER={}\nPOSTED_FOLDER={}\nQUEUE_FOLDER_IG={}\nPOSTED_FOLDER_IG={}\nQUEUE_FOLDER_FB={}\nPOSTED_FOLDER_FB={}\n",
         profile.channels.threads.user_id,
         profile.channels.threads.access_token,
         profile.channels.instagram.user_id,
         profile.channels.instagram.access_token,
+        profile.channels.facebook.page_id,
+        profile.channels.facebook.page_access_token,
         profile.r2.account_id,
         profile.r2.access_key_id,
         profile.r2.secret_access_key,
@@ -387,6 +403,8 @@ fn sync_env_file(profile: &Profile) -> Result<(), String> {
         effective_channel_folder(&profile.posted_folder, "threads"),
         effective_channel_folder(&profile.queue_folder, "instagram"),
         effective_channel_folder(&profile.posted_folder, "instagram"),
+        effective_channel_folder(&profile.queue_folder, "facebook"),
+        effective_channel_folder(&profile.posted_folder, "facebook"),
     );
 
     let env_path = format!("{}\\.env", profile.project_folder.trim_end_matches('\\'));
@@ -443,6 +461,8 @@ fn task_name_refresh_token(slug: &str) -> String { format!("AkariuPost_{slug}_Th
 fn task_name_ig_poster(slug: &str, index: u32) -> String { format!("AkariuPost_{slug}_InstagramPoster_{index}") }
 fn task_name_ig_responder(slug: &str) -> String { format!("AkariuPost_{slug}_InstagramResponder") }
 fn task_name_ig_refresh_token(slug: &str) -> String { format!("AkariuPost_{slug}_InstagramRefreshToken") }
+fn task_name_fb_poster(slug: &str, index: u32) -> String { format!("AkariuPost_{slug}_FacebookPoster_{index}") }
+fn task_name_fb_responder(slug: &str) -> String { format!("AkariuPost_{slug}_FacebookResponder") }
 
 fn run_schtasks(args: &[&str]) -> String {
     let output = hidden_command("schtasks").args(args).output();
@@ -480,10 +500,18 @@ fn cleanup_instagram_tasks(slug: &str) {
     delete_task_silent(&task_name_ig_refresh_token(slug));
 }
 
+fn cleanup_facebook_tasks(slug: &str) {
+    for i in 1..=MAX_THREAD_POSTER_SLOTS {
+        delete_task_silent(&task_name_fb_poster(slug, i));
+    }
+    delete_task_silent(&task_name_fb_responder(slug));
+}
+
 fn cleanup_tasks_for_profile(profile_name: &str) {
     let slug = slugify(profile_name);
     cleanup_threads_tasks(&slug);
     cleanup_instagram_tasks(&slug);
+    cleanup_facebook_tasks(&slug);
 }
 
 fn build_tr_value(node_exe: &str, script_path: &str) -> String {
@@ -499,9 +527,9 @@ fn apply_schedule(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>
     let slug = slugify(&profile.name);
     let mut log: Vec<String> = Vec::new();
 
-    if !profile.channels.threads.enabled && !profile.channels.instagram.enabled {
+    if !profile.channels.threads.enabled && !profile.channels.instagram.enabled && !profile.channels.facebook.enabled {
         cleanup_tasks_for_profile(&profile.name);
-        return Ok(vec![format!("[{}] Threads dan Instagram nonaktif, semua jadwal dicabut.", profile.name)]);
+        return Ok(vec![format!("[{}] Semua channel nonaktif, semua jadwal dicabut.", profile.name)]);
     }
 
     if profile.node_exe_path.trim().is_empty() { return Err("Path node.exe belum diisi.".into()); }
@@ -619,6 +647,41 @@ fn apply_schedule(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>
         log.push(format!("[{} - Instagram] Channel nonaktif, jadwal Instagram dicabut.", profile.name));
     }
 
+    // ---------- FACEBOOK HALAMAN ----------
+    if profile.channels.facebook.enabled {
+        for i in 1..=MAX_THREAD_POSTER_SLOTS {
+            delete_task_silent(&task_name_fb_poster(&slug, i));
+        }
+
+        let script_path = format!("{project}\\fb-poster.js");
+        let tr_value = build_tr_value(node_exe, &script_path);
+
+        for (idx, time) in profile.schedule.facebook.poster_times.iter().enumerate() {
+            let name = task_name_fb_poster(&slug, (idx as u32) + 1);
+            let result = run_schtasks(&[
+                "/Create", "/SC", "DAILY", "/ST", time, "/TN", &name, "/TR", &tr_value, "/RU", "SYSTEM", "/F",
+            ]);
+            log.push(format!("[{} - Facebook Poster @ {time}] {result}", profile.name));
+        }
+
+        // Responder FB (trigger + AI, tanpa auto-DM) mengikuti sakelar AI
+        // Facebook sendiri dan interval comment responder Threads.
+        let name_resp = task_name_fb_responder(&slug);
+        delete_task_silent(&name_resp);
+        if profile.ai_reply_facebook() && profile.schedule.threads.comment_responder_interval_minutes > 0 {
+            let script_resp = format!("{project}\\fb-responder.js");
+            let tr_resp = build_tr_value(node_exe, &script_resp);
+            let interval = profile.schedule.threads.comment_responder_interval_minutes.to_string();
+            let result = run_schtasks(&[
+                "/Create", "/SC", "MINUTE", "/MO", &interval, "/TN", &name_resp, "/TR", &tr_resp, "/RU", "SYSTEM", "/F",
+            ]);
+            log.push(format!("[{} - Facebook Responder tiap {interval} menit] {result}", profile.name));
+        }
+    } else {
+        cleanup_facebook_tasks(&slug);
+        log.push(format!("[{} - Facebook] Channel nonaktif, jadwal Facebook dicabut.", profile.name));
+    }
+
     Ok(log)
 }
 
@@ -664,6 +727,8 @@ fn setup_project(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>,
     log.push(write_embedded_always(&project, "ig-poster.js", SCRIPT_IG_POSTER));
     log.push(write_embedded_always(&project, "ig-responder.js", SCRIPT_IG_RESPONDER));
     log.push(write_embedded_always(&project, "ig-refresh-token.js", SCRIPT_IG_REFRESH_TOKEN));
+    log.push(write_embedded_always(&project, "fb-poster.js", SCRIPT_FB_POSTER));
+    log.push(write_embedded_always(&project, "fb-responder.js", SCRIPT_FB_RESPONDER));
     log.push(write_embedded_if_missing(&project, "trigger-rules.json", SCRIPT_TRIGGER_RULES));
     log.push(write_embedded_if_missing(&project, "package.json", SCRIPT_PACKAGE_JSON));
 
@@ -719,7 +784,7 @@ fn detect_node_path() -> Result<String, String> {
 }
 
 // ====================================================
-// BACA DATA UNTUK DASHBOARD LIVE (Threads + Instagram)
+// BACA DATA UNTUK DASHBOARD LIVE (Threads + Instagram + Facebook)
 // ====================================================
 
 // Baca entri terakhir file posted-index (Threads: posted-index.json,
@@ -743,9 +808,9 @@ fn read_last_posted(project: &str, index_filename: &str) -> (Option<String>, Opt
 // Nama dasar kelompok antrean dari nama file, per aturan penamaan channel.
 fn queue_base_name(filename: &str, channel: &str) -> String {
     let base = filename.split('.').next().unwrap_or("").to_string();
-    if channel == "instagram" {
-        // Aturan inm: _link, _slideN, dan akhiran _feed/_reels/_story
-        // adalah bagian dari nama kelompok yang sama.
+    if channel == "instagram" || channel == "facebook" {
+        // Aturan inm/FB: _link, _slideN, dan akhiran _feed/_reels/_story/
+        // _video adalah bagian dari nama kelompok yang sama.
         let mut b = base.replace("_link", "");
         if let Some(idx) = b.find("_slide") {
             b = b[..idx].to_string();
@@ -825,10 +890,17 @@ fn get_dashboard_data(app: tauri::AppHandle, profile_id: String) -> Result<Dashb
         ig_last_post_time: None,
         ig_queue_count: 0,
         ig_next_in_queue: None,
+        fb_last_post_id: None,
+        fb_last_post_type: None,
+        fb_last_post_time: None,
+        fb_queue_count: 0,
+        fb_next_in_queue: None,
         queue_threads: Vec::new(),
         queue_instagram: Vec::new(),
+        queue_facebook: Vec::new(),
         posted_threads: Vec::new(),
         posted_instagram: Vec::new(),
+        posted_facebook: Vec::new(),
     };
 
     if profile.project_folder.trim().is_empty() {
@@ -856,11 +928,21 @@ fn get_dashboard_data(app: tauri::AppHandle, profile_id: String) -> Result<Dashb
     state.ig_next_in_queue = state.queue_instagram.first().cloned();
     state.posted_instagram = read_posted_entries(project, "ig-posted-index.json");
 
+    let (id, ty, time) = read_last_posted(project, "fb-posted-index.json");
+    state.fb_last_post_id = id;
+    state.fb_last_post_type = ty;
+    state.fb_last_post_time = time;
+
+    state.queue_facebook = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "facebook"), "facebook");
+    state.fb_queue_count = state.queue_facebook.len();
+    state.fb_next_in_queue = state.queue_facebook.first().cloned();
+    state.posted_facebook = read_posted_entries(project, "fb-posted-index.json");
+
     Ok(state)
 }
 
 // ====================================================
-// CEK TOKEN (Threads / Instagram)
+// CEK TOKEN (Threads / Instagram / Facebook Halaman)
 // Token dikirim ke proses node lewat environment variable, bukan argumen
 // baris perintah, dan tidak pernah ditulis ke log. Node hanya memakai
 // modul https bawaan, jadi tidak butuh folder proyek/npm install.
@@ -885,6 +967,7 @@ fn check_token(channel: String, access_token: String, node_exe_path: String) -> 
     let url = match channel.as_str() {
         "threads" => "https://graph.threads.net/v1.0/me?fields=id,username",
         "instagram" => "https://graph.instagram.com/v23.0/me?fields=user_id,username",
+        "facebook" => "https://graph.facebook.com/v23.0/me?fields=id,name",
         _ => return Err(format!("Channel tidak dikenal: {channel}")),
     };
 
@@ -898,7 +981,7 @@ https.get(url, { timeout: 20000 }, (res) => {
     try {
       const data = JSON.parse(body);
       if (res.statusCode >= 200 && res.statusCode < 300 && (data.id || data.user_id)) {
-        console.log(JSON.stringify({ ok: true, username: data.username || null, user_id: String(data.user_id || data.id) }));
+        console.log(JSON.stringify({ ok: true, username: data.username || data.name || null, user_id: String(data.user_id || data.id) }));
       } else {
         const msg = (data.error && data.error.message) || ('HTTP ' + res.statusCode);
         console.log(JSON.stringify({ ok: false, message: msg }));
@@ -929,9 +1012,10 @@ https.get(url, { timeout: 20000 }, (res) => {
     let username = parsed.get("username").and_then(|v| v.as_str()).map(|s| s.to_string());
     let user_id = parsed.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string());
     let message = if ok {
-        match &username {
-            Some(u) => format!("Token HIDUP, akun @{u}."),
-            None => "Token HIDUP.".to_string(),
+        match (&username, channel.as_str()) {
+            (Some(u), "facebook") => format!("Token HIDUP, Halaman {u}."),
+            (Some(u), _) => format!("Token HIDUP, akun @{u}."),
+            (None, _) => "Token HIDUP.".to_string(),
         }
     } else {
         let detail = parsed.get("message").and_then(|v| v.as_str()).unwrap_or("tidak diketahui");
