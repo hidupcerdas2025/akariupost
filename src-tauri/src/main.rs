@@ -1171,16 +1171,6 @@ attempt(0, 0);
         Err(v.get("message").and_then(|x| x.as_str()).unwrap_or("Gemini gagal.").to_string())
     }
 }
-attempt(0);
-"#;
-    let v = run_node_json(&node_exe_path, script, &[("AKARIU_GEMINI_KEYS", keys.join(",")), ("AKARIU_PROMPT", prompt)])?;
-    if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
-        Ok(v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string())
-    } else {
-        Err(v.get("message").and_then(|x| x.as_str()).unwrap_or("Gemini gagal.").to_string())
-    }
-}
-
 #[tauri::command]
 fn threads_reply(access_token: String, node_exe_path: String, user_id: String, post_id: String, text: String) -> Result<String, String> {
     if access_token.trim().is_empty() || user_id.trim().is_empty() { return Err("Token/User ID Threads belum diisi.".into()); }
