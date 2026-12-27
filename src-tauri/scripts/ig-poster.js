@@ -155,6 +155,11 @@ function scanQueue() {
 
     // 1. Cek apakah ini file link affiliate
     let isLink = false;
+    let isNoReply = false;
+    if (baseName.toLowerCase().endsWith('_noreply')) {
+      isNoReply = true;
+      baseName = baseName.replace(/_noreply$/i, '');
+    }
     if (baseName.toLowerCase().endsWith('_link')) {
       isLink = true;
       baseName = baseName.replace(/_link$/i, '');
@@ -182,7 +187,10 @@ function scanQueue() {
       groups[baseName].earliestTime = fileTime;
     }
 
-    if (isLink) {
+    if (isNoReply) {
+      groups[baseName].noReply = true;
+      groups[baseName].noReplyPath = fullPath;
+    } else if (isLink) {
       groups[baseName].linkPath = fullPath;
     } else if (ext === '.txt') {
       groups[baseName].txtPath = fullPath;
@@ -435,7 +443,8 @@ async function main() {
         type: affiliateLink ? 'jualan' : 'nonjualan', // Tandai untuk ig-responder
         postFormat: group.type,
         captionText: text,
-        affiliateLink: affiliateLink, // Simpan link agar ig-responder bisa ngirim ke DM netizen!
+        affiliateLink: affiliateLink,
+        noReply: !!group.noReply, // Simpan link agar ig-responder bisa ngirim ke DM netizen!
         postedAt: new Date().toISOString()
       });
       writeJsonAtomic(POSTED_INDEX_FILE, index);
@@ -444,7 +453,7 @@ async function main() {
       const fails = readJsonSafe(FAILED_ITEMS_FILE, {});
       if (fails[id]) { delete fails[id]; writeJsonAtomic(FAILED_ITEMS_FILE, fails); }
 
-      let allFiles = [group.txtPath, group.linkPath, ...group.slides.map(s => s.path)];
+      let allFiles = [group.txtPath, group.linkPath, group.noReplyPath, ...group.slides.map(s => s.path)];
       moveFilesToDir(POSTED_DIR, allFiles);
 
       log(`[SUKSES] ${id} tayang di IG. Post ID: ${postId}`);
@@ -462,7 +471,7 @@ async function main() {
       writeJsonAtomic(FAILED_ITEMS_FILE, fails);
 
       if (fails[id].count >= MAX_FAILURES) {
-        let allFiles = [group.txtPath, group.linkPath, ...group.slides.map(s => s.path)];
+        let allFiles = [group.txtPath, group.linkPath, group.noReplyPath, ...group.slides.map(s => s.path)];
         moveFilesToDir(FAILED_DIR, allFiles);
         log(`[DIPINDAHKAN] ${id} gagal ${MAX_FAILURES}x. Masuk folder failed/instagram.`);
       } else {
