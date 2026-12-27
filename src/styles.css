@@ -426,7 +426,7 @@ button:not(.btn-remove):not(.btn-add):not(.btn-save):not(.choice-btn) {
 .platform-facebook { --platform-color: #3b82f6; }
 /* Kotak platform: pinggir berwarna penuh + isi warna muda agar teks jelas */
 section.platform-threads, section.platform-instagram, section.platform-facebook,
-.dashboard-panel.platform-threads, .dashboard-panel.platform-instagram {
+.dashboard-panel.platform-threads, .dashboard-panel.platform-instagram, .dashboard-panel.platform-facebook {
   border: 3.5px solid var(--platform-color);
 }
 :root[data-theme="light"] .platform-threads { --platform-color: #111111; }
@@ -507,12 +507,13 @@ section.platform-facebook h2::before { background: #3b82f6; }
 /* Isi kotak platform: warna muda eksplisit per platform */
 section.platform-threads, .dashboard-panel.platform-threads { background: rgba(231, 231, 231, 0.13); box-shadow: 0 6px 24px rgba(231, 231, 231, 0.12); }
 section.platform-instagram, .dashboard-panel.platform-instagram { background: rgba(236, 72, 153, 0.22); box-shadow: 0 6px 24px rgba(236, 72, 153, 0.25); }
-section.platform-facebook { background: rgba(59, 130, 246, 0.22); box-shadow: 0 6px 24px rgba(59, 130, 246, 0.25); }
+section.platform-facebook, .dashboard-panel.platform-facebook { background: rgba(59, 130, 246, 0.22); box-shadow: 0 6px 24px rgba(59, 130, 246, 0.25); }
 :root[data-theme="light"] section.platform-threads,
 :root[data-theme="light"] .dashboard-panel.platform-threads { background: rgba(17, 17, 17, 0.06); }
 :root[data-theme="light"] section.platform-instagram,
 :root[data-theme="light"] .dashboard-panel.platform-instagram { background: rgba(236, 72, 153, 0.12); }
-:root[data-theme="light"] section.platform-facebook { background: rgba(59, 130, 246, 0.12); }
+:root[data-theme="light"] section.platform-facebook,
+:root[data-theme="light"] .dashboard-panel.platform-facebook { background: rgba(59, 130, 246, 0.12); }
 
 /* Kotak tanggal kalender tema gelap diterangkan */
 .calendar-cell { background: #372b52; border: 1.5px solid #6d5aa8; }
