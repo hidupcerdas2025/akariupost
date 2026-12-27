@@ -112,6 +112,13 @@ function matchTriggerRule(commentText) {
 // ====================================================
 // 5. LOGIC UNTUK POST NON-JUALAN: tanya Gemini, dengan rotasi API key
 // ====================================================
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+function geminiErrorText(err) {
+  const status = err.response?.status;
+  const msg = err.response?.data?.error?.message || err.message || String(err);
+  return (status ? 'HTTP ' + status + ': ' : '') + msg;
+}
+
 async function generateAiReply(postCaption, commentText) {
   const styleConfig = loadJson(AI_STYLE_FILE, {
     style_preset: 'ramah_sopan',
@@ -150,30 +157,28 @@ Sesuaikan isi balasan dengan konteks postingan di atas.
 Jangan gunakan tanda kutip di jawabanmu.
 Jangan promosi produk apa pun di balasan ini.`;
 
+  let lastError = '';
   for (let i = 0; i < GEMINI_API_KEYS.length; i++) {
     const apiKey = GEMINI_API_KEYS[i];
-    try {
-      const res = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-        {
-          contents: [{ parts: [{ text: prompt }] }],
-        }
-      );
-
-      const replyText = res.data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (replyText) return replyText;
-      throw new Error('Response Gemini kosong');
-    } catch (err) {
-      const isQuotaError =
-        err.response?.status === 429 || err.response?.status === 403;
-      log(
-        `Key Gemini #${i + 1} gagal (${isQuotaError ? 'kuota habis' : err.message}), coba key berikutnya...`
-      );
-      if (i === GEMINI_API_KEYS.length - 1) {
-        throw new Error('Semua Gemini API key gagal/kuota habis');
+    for (const model of GEMINI_MODELS) {
+      try {
+        const res = await axios.post(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+          {
+            contents: [{ parts: [{ text: prompt }] }],
+          }
+        );
+        const replyText = res.data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (replyText) return replyText;
+        lastError = 'Response Gemini kosong';
+        log(`Key Gemini #${i + 1} model ${model}: respons kosong, coba berikutnya...`);
+      } catch (err) {
+        lastError = geminiErrorText(err);
+        log(`Key Gemini #${i + 1} model ${model} gagal: ${lastError}`);
       }
     }
   }
+  throw new Error('Semua Gemini API key gagal: ' + lastError);
   return null;
 }
 
