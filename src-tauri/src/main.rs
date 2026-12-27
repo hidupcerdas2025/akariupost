@@ -1233,6 +1233,39 @@ fn disable_schedule(profile_name: String) -> Result<String, String> {
     cleanup_tasks_for_profile(&profile_name);
     Ok("Bot berhasil DIMATIKAN. Semua jadwal telah dicabut dari Task Scheduler.".into())
 }
+#[derive(Serialize)]
+struct FbPageTokenResult { ok: bool, page_id: Option<String>, page_name: Option<String>, page_access_token: Option<String>, message: String }
+
+#[tauri::command]
+fn fb_exchange_page_token(app_id: String, app_secret: String, user_token: String, page_id: String, node_exe_path: String) -> Result<FbPageTokenResult, String> {
+    if app_id.trim().is_empty() || app_secret.trim().is_empty() || user_token.trim().is_empty() {
+        return Ok(FbPageTokenResult { ok: false, page_id: None, page_name: None, page_access_token: None, message: "App ID, App Secret, dan token pengguna wajib diisi.".into() });
+    }
+    if node_exe_path.trim().is_empty() { return Err("Path node.exe belum diisi.".into()); }
+    let script = r#"
+const https = require('https');
+function get(url){return new Promise((resolve)=>{https.get(url,{timeout:30000},(res)=>{let b='';res.on('data',c=>b+=c);res.on('end',()=>{try{resolve({status:res.statusCode,data:JSON.parse(b)})}catch(e){resolve({status:res.statusCode,data:{}})}})}).on('error',e=>resolve({status:0,data:{error:{message:e.message}}}))})}
+(async()=>{
+  const ex = await get('https://graph.facebook.com/v23.0/oauth/access_token?grant_type=fb_exchange_token&client_id='+encodeURIComponent(process.env.AKARIU_APP_ID)+'&client_secret='+encodeURIComponent(process.env.AKARIU_APP_SECRET)+'&fb_exchange_token='+encodeURIComponent(process.env.AKARIU_USER_TOKEN));
+  if(!ex.data.access_token){console.log(JSON.stringify({ok:false,message:'Tukar token gagal: '+((ex.data.error&&ex.data.error.message)||('HTTP '+ex.status))}));return;}
+  const acc = await get('https://graph.facebook.com/v23.0/me/accounts?fields=id,name,access_token&access_token='+encodeURIComponent(ex.data.access_token));
+  const pages = acc.data.data||[];
+  const wanted = (process.env.AKARIU_PAGE_ID||'').trim();
+  const page = wanted ? pages.find(p=>String(p.id)===wanted) : pages[0];
+  if(!page){console.log(JSON.stringify({ok:false,message:'Halaman tidak ditemukan di akun ini. Halaman tersedia: '+pages.map(p=>p.name+' ('+p.id+')').join(', ')}));return;}
+  console.log(JSON.stringify({ok:true,page_id:String(page.id),page_name:page.name,page_access_token:page.access_token,message:'Token Halaman jangka panjang berhasil dibuat untuk '+page.name+'.'}));
+})();
+"#;
+    let v = run_node_json(&node_exe_path, script, &[("AKARIU_APP_ID", app_id.trim().to_string()),("AKARIU_APP_SECRET", app_secret.trim().to_string()),("AKARIU_USER_TOKEN", user_token.trim().to_string()),("AKARIU_PAGE_ID", page_id.trim().to_string())])?;
+    Ok(FbPageTokenResult {
+        ok: v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false),
+        page_id: v.get("page_id").and_then(|x| x.as_str()).map(|s| s.to_string()),
+        page_name: v.get("page_name").and_then(|x| x.as_str()).map(|s| s.to_string()),
+        page_access_token: v.get("page_access_token").and_then(|x| x.as_str()).map(|s| s.to_string()),
+        message: v.get("message").and_then(|x| x.as_str()).unwrap_or("Gagal.").to_string(),
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -1252,7 +1285,8 @@ fn main() {
             threads_keyword_search,
             threads_get_post,
             gemini_draft,
-            threads_reply
+            threads_reply,
+            fb_exchange_page_token
         ])
         .run(tauri::generate_context!())
         .expect("Gagal menjalankan aplikasi Tauri");
