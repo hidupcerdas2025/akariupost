@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.2 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.3 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -247,6 +247,7 @@ interface Profile {
   ai_reply_threads_enabled: boolean | null;
   ai_reply_instagram_enabled: boolean | null;
   ai_reply_facebook_enabled: boolean | null;
+  ai_emoji_reply: boolean;
   queue_folder: string;
   posted_folder: string;
   node_exe_path: string;
@@ -313,7 +314,7 @@ const EMPTY_CONFIG: Profile = {
     facebook: { enabled: false, page_id: "", page_access_token: "" },
   },
   r2: { account_id: "", access_key_id: "", secret_access_key: "", bucket_name: "", public_url_base: "" },
-  gemini_api_keys: [""], ai_reply_enabled: false, ai_reply_threads_enabled: null, ai_reply_instagram_enabled: null, ai_reply_facebook_enabled: null, queue_folder: "", posted_folder: "", node_exe_path: "", project_folder: "",
+  gemini_api_keys: [""], ai_reply_enabled: false, ai_reply_threads_enabled: null, ai_reply_instagram_enabled: null, ai_reply_facebook_enabled: null, ai_emoji_reply: false, queue_folder: "", posted_folder: "", node_exe_path: "", project_folder: "",
   schedule: {
     threads: { poster_times: ["07:00"], reply_checker_interval_minutes: 5, comment_responder_interval_minutes: 15, refresh_token_day: "MON", refresh_token_time: "03:00" },
     instagram: { poster_times: ["08:00"], refresh_token_day: "MON", refresh_token_time: "03:30" },
@@ -346,7 +347,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.2";
+const APP_BUILD = "akariupost-v0.5.3";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -1157,6 +1158,11 @@ export default function App() {
             <ChoiceButtons options={STYLE_PRESET_OPTIONS} value={config.ai_style_preset} onChange={(v) => setConfig({ ...config, ai_style_preset: v })} />
             <label className="field-label">Panjang Balasan (kalimat)</label>
             <input type="number" min={1} max={5} value={config.ai_max_sentences} onChange={(e) => setConfig({ ...config, ai_max_sentences: Number(e.target.value) })} />
+            <label className="toggle-row" style={{ marginTop: 12 }}>
+              <input type="checkbox" checked={!!config.ai_emoji_reply} onChange={(e) => setConfig({ ...config, ai_emoji_reply: e.target.checked })} />
+              <span>Balas komentar emoji saja: {config.ai_emoji_reply ? "AKTIF" : "NONAKTIF (dilewati)"}</span>
+            </label>
+            <span className="hint">Per konten: tambahkan file nama_feed_noreply.txt (IG) / nama_feed_noreply.txt (FB) di antrean agar postingan itu tidak dibalas otomatis. Sakelar platform di atas mematikan balasan untuk seluruh profil.</span>
             <label className="field-label">Instruksi Tambahan</label>
             <textarea rows={3} value={config.ai_custom_instruction} onChange={(e) => setConfig({ ...config, ai_custom_instruction: e.target.value })} />
           </>
