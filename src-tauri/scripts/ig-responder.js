@@ -103,6 +103,13 @@ const STYLE_TEMPLATES = {
   lucu_receh: 'Gaya bahasa: lucu, receh, banyak candaan ringan, boleh pakai emoji.',
 };
 
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+function geminiErrorText(err) {
+  const status = err.response?.status;
+  const msg = err.response?.data?.error?.message || err.message || String(err);
+  return (status ? 'HTTP ' + status + ': ' : '') + msg;
+}
+
 async function generateAiReply(postCaption, commentText) {
   if (GEMINI_API_KEYS.length === 0) return null;
 
@@ -130,15 +137,18 @@ ${styleText}
 Sesuaikan balasan dengan konteks postingan. Jangan promosi produk apapun. Jangan pakai tanda kutip di jawabanmu.`;
 
   for (let i = 0; i < GEMINI_API_KEYS.length; i++) {
-    try {
-      const res = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEYS[i]}`,
-        { contents: [{ parts: [{ text: prompt }] }] }
-      );
-      const reply = res.data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (reply) return reply;
-    } catch (err) {
-      log(`[AI] Key #${i + 1} gagal/limit, mencoba key selanjutnya...`);
+    for (const model of GEMINI_MODELS) {
+      try {
+        const res = await axios.post(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEYS[i]}`,
+          { contents: [{ parts: [{ text: prompt }] }] }
+        );
+        const reply = res.data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (reply) return reply;
+        log(`[AI] Key #${i + 1} model ${model}: respons kosong, mencoba berikutnya...`);
+      } catch (err) {
+        log(`[AI] Key #${i + 1} model ${model} gagal: ${geminiErrorText(err)}`);
+      }
     }
   }
   return null;
