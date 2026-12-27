@@ -88,8 +88,8 @@ async function fetchComments(postId) {
 function isWorthReplying(commentText) {
   if (!commentText) return false;
   const trimmed = commentText.trim();
+  if (emojiReplyEnabled()) return trimmed.length > 0;
   if (trimmed.length < MIN_COMMENT_LENGTH) return false;
-  // Kalau tidak ada satu pun huruf (cuma emoji/simbol/angka), skip
   if (!/[a-zA-Z]/.test(trimmed)) return false;
   return true;
 }
@@ -113,6 +113,7 @@ function matchTriggerRule(commentText) {
 // 5. LOGIC UNTUK POST NON-JUALAN: tanya Gemini, dengan rotasi API key
 // ====================================================
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+function emojiReplyEnabled(){ try{ return !!JSON.parse(fs.readFileSync(AI_STYLE_FILE,'utf8')).emoji_reply; }catch(e){ return false; } }
 function geminiErrorText(err) {
   const status = err.response?.status;
   const msg = err.response?.data?.error?.message || err.message || String(err);
@@ -153,9 +154,7 @@ ${commentText}
 
 Balas komentar ini dalam Bahasa Indonesia, maksimal ${maxSentences} kalimat.
 ${styleText}
-Sesuaikan isi balasan dengan konteks postingan di atas.
-Jangan gunakan tanda kutip di jawabanmu.
-Jangan promosi produk apa pun di balasan ini.`;
+Sesuaikan balasan dengan konteks postingan: konten motivasi dibalas nyambung temanya, konten produk dibalas soal produknya. DILARANG mengklaim sudah mengirim DM, link, atau pesan apa pun. DILARANG menyebut link/DM/cek bio/hubungi admin kecuali caption di atas memang menyebutnya. Kalau komentar bertanya harga/cara beli dan caption tidak menyebut caranya, jawab ramah dan arahkan bertanya lebih lanjut di komentar. Balas dalam bahasa yang sama dengan komentar. Jangan pakai tanda kutip di jawabanmu.`;
 
   let lastError = '';
   for (let i = 0; i < GEMINI_API_KEYS.length; i++) {
@@ -244,7 +243,8 @@ async function main() {
         continue;
       }
       if (!isWorthReplying(comment.text)) {
-        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: terlalu pendek/tanpa huruf.`);
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: emoji/terlalu pendek (pengaturan balas emoji mati).`);
+        newlyReplied.push(comment.id);
         continue;
       }
 
