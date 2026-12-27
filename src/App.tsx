@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.3 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.4 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -347,7 +347,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.3";
+const APP_BUILD = "akariupost-v0.5.4";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -450,6 +450,10 @@ export default function App() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tokenCheck, setTokenCheck] = useState<{ threads: string; instagram: string; facebook: string }>({ threads: "", instagram: "", facebook: "" });
   const [checkingToken, setCheckingToken] = useState<string>("");
+  const [fbAppId, setFbAppId] = useState("");
+  const [fbAppSecret, setFbAppSecret] = useState("");
+  const [fbUserToken, setFbUserToken] = useState("");
+  const [fbExchangeMsg, setFbExchangeMsg] = useState("");
 
   function normalizeProfile(loaded: Profile): Profile {
     if (!loaded.gemini_api_keys || loaded.gemini_api_keys.length === 0) loaded.gemini_api_keys = [""];
@@ -626,6 +630,18 @@ export default function App() {
     } finally {
       setCheckingToken("");
     }
+  }
+
+  async function handleFbExchange() {
+    setFbExchangeMsg("Menukar token...");
+    try {
+      const r = await invoke<any>("fb_exchange_page_token", { appId: fbAppId, appSecret: fbAppSecret, userToken: fbUserToken, pageId: config.channels.facebook.page_id, nodeExePath: config.node_exe_path });
+      if (r.ok && r.page_access_token) {
+        setConfig((prev) => ({ ...prev, channels: { ...prev.channels, facebook: { ...prev.channels.facebook, page_id: r.page_id || prev.channels.facebook.page_id, page_access_token: r.page_access_token } } }));
+        setFbAppSecret(""); setFbUserToken("");
+        setFbExchangeMsg("✅ " + r.message + " Jangan lupa Simpan Profil, Setup Otomatis, Aktifkan Bot.");
+      } else setFbExchangeMsg("❌ " + r.message);
+    } catch (err) { setFbExchangeMsg("❌ " + err); }
   }
 
   async function pickFolder(target: "queue_folder" | "posted_folder" | "project_folder") {
@@ -1098,6 +1114,16 @@ export default function App() {
           </button>
         </div>
         {tokenCheck.facebook && <p className="hint" style={{ marginTop: 6 }}>{tokenCheck.facebook}</p>}
+        <label className="field-label" style={{ marginTop: 14 }}>Buat Token Halaman Jangka Panjang (tidak kedaluwarsa)</label>
+        <span className="hint">Tempel App ID + App Secret aplikasi akariupostpage dan token pengguna pendek dari Graph API Explorer. Aplikasi menukarnya jadi jangka panjang lalu mengisi Page ID + token Halaman otomatis. App Secret tidak disimpan.</span>
+        <input type="text" placeholder="App ID" value={fbAppId} onChange={(e) => setFbAppId(e.target.value)} />
+        <input type="password" placeholder="App Secret" value={fbAppSecret} onChange={(e) => setFbAppSecret(e.target.value)} style={{ marginTop: 6 }} />
+        <input type="password" placeholder="Token pengguna pendek dari Graph API Explorer" value={fbUserToken} onChange={(e) => setFbUserToken(e.target.value)} style={{ marginTop: 6 }} />
+        <div className="key-input-group" style={{ marginTop: 8 }}>
+          <button type="button" onClick={handleFbExchange}>🔄 Tukar Jadi Token Halaman Jangka Panjang</button>
+        </div>
+        {fbExchangeMsg && <p className="hint" style={{ marginTop: 6 }}>{fbExchangeMsg}</p>}
+
         <span className="hint" style={{ marginTop: 6 }}>
           Bahan masuk subfolder queue/facebook: nama.txt (teks), nama_feed.jpg/png (satu foto), nama_feed_slide1.jpg (multi-foto), nama_video.mp4 (video feed), nama_reels.mp4 (reels), nama_feed_link.txt untuk link di balasan komentar.
         </span>
