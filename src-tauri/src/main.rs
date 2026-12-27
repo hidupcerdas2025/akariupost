@@ -1136,10 +1136,13 @@ fn gemini_draft(gemini_api_keys: Vec<String>, node_exe_path: String, prompt: Str
 const https = require('https');
 const keys = (process.env.AKARIU_GEMINI_KEYS || '').split(',').filter(Boolean);
 const prompt = process.env.AKARIU_PROMPT || '';
-function attempt(i) {
-  if (i >= keys.length) { console.log(JSON.stringify({ ok: false, message: 'Semua Gemini key gagal/limit.' })); return; }
+const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+let lastError = '';
+function attempt(i, m) {
+  if (i >= keys.length) { console.log(JSON.stringify({ ok: false, message: 'Semua Gemini key gagal: ' + lastError })); return; }
+  if (m >= models.length) { attempt(i + 1, 0); return; }
   const payload = JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] });
-  const req = https.request('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + encodeURIComponent(keys[i]),
+  const req = https.request('https://generativelanguage.googleapis.com/v1beta/models/' + models[m] + ':generateContent?key=' + encodeURIComponent(keys[i]),
     { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }, timeout: 60000 }, (res) => {
     let body = '';
     res.on('data', (c) => { body += c; });
@@ -1148,13 +1151,25 @@ function attempt(i) {
         const data = JSON.parse(body);
         const text = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
         if (text) console.log(JSON.stringify({ ok: true, text: text.trim() }));
-        else attempt(i + 1);
-      } catch (e) { attempt(i + 1); }
+        else {
+          lastError = 'model ' + models[m] + ' HTTP ' + res.statusCode + ': ' + ((data.error && data.error.message) || 'respons kosong');
+          attempt(i, m + 1);
+        }
+      } catch (e) { lastError = 'model ' + models[m] + ': ' + e.message; attempt(i, m + 1); }
     });
   });
-  req.on('error', () => attempt(i + 1));
-  req.on('timeout', function () { this.destroy(); attempt(i + 1); });
+  req.on('error', (e) => { lastError = 'model ' + models[m] + ': ' + e.message; attempt(i, m + 1); });
+  req.on('timeout', function () { this.destroy(); lastError = 'model ' + models[m] + ': timeout'; attempt(i, m + 1); });
   req.end(payload);
+}
+attempt(0, 0);
+"#;
+    let v = run_node_json(&node_exe_path, script, &[("AKARIU_GEMINI_KEYS", keys.join(",")), ("AKARIU_PROMPT", prompt)])?;
+    if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
+        Ok(v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string())
+    } else {
+        Err(v.get("message").and_then(|x| x.as_str()).unwrap_or("Gemini gagal.").to_string())
+    }
 }
 attempt(0);
 "#;
