@@ -123,6 +123,8 @@ struct Profile {
     ai_reply_threads_enabled: Option<bool>,
     ai_reply_instagram_enabled: Option<bool>,
     ai_reply_facebook_enabled: Option<bool>,
+    #[serde(default)]
+    ai_emoji_reply: bool,
     queue_folder: String,
     posted_folder: String,
     node_exe_path: String,
@@ -421,6 +423,7 @@ fn sync_ai_style_file(profile: &Profile) -> Result<(), String> {
         style_preset: String,
         max_sentences: u32,
         custom_instruction: String,
+        emoji_reply: bool,
     }
 
     let style = AiStyleFile {
@@ -431,6 +434,7 @@ fn sync_ai_style_file(profile: &Profile) -> Result<(), String> {
         },
         max_sentences: if profile.ai_max_sentences == 0 { 2 } else { profile.ai_max_sentences },
         custom_instruction: profile.ai_custom_instruction.clone(),
+        emoji_reply: profile.ai_emoji_reply,
     };
 
     let content = serde_json::to_string_pretty(&style)
