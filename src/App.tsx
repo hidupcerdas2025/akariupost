@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.4 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.5 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -92,7 +92,7 @@ BAGIAN 2: PERSIAPAN FOLDER & PROGRAM
    Bila subfolder platform tidak ada, akar queue yang dibaca.
 2. Folder Posted : Akar arsip file yang SUKSES tayang (subfolder sama).
 3. Path node.exe : Klik tombol "Deteksi Otomatis".
-4. Folder Proyek : Buat folder khusus (Misal: C:\\BotThreads). 
+4. Folder Proyek : Buat folder khusus (Misal: C:\BotThreads). 
 WAJIB: Klik tombol "⚡ Setup Otomatis" setelah Folder Proyek dipilih.
 
 ---------------------------------------------------------
@@ -218,6 +218,119 @@ YANG TIDAK BISA LEWAT API:
 - Stiker link di Story Instagram (manual dari aplikasi HP).
 - Musik/trending sound di Reels.
 - Tag produk Shopee di Instagram (pakai auto-DM _link.txt).
+
+=========================================================
+BAGIAN TAMBAHAN: PUBLISH APLIKASI META, TOKEN, RESPONDER
+=========================================================
+
+1. HALAMAN KEBIJAKAN PRIVASI & PENGHAPUSAN DATA
+- Buat dua halaman publik, contoh:
+  https://akariu.my.id/p/kebijakan-privasi-akariupost.html
+  https://akariu.my.id/p/penghapusan-data-akariupost.html
+- Isi email kontak sendiri. Halaman harus bisa dibuka tanpa login.
+- [SS-1] Halaman kebijakan privasi yang sudah tayang.
+- [SS-2] Halaman penghapusan data yang sudah tayang.
+
+2. PUBLISH APLIKASI META (WAJIB AGAR KOMENTAR TERBACA)
+Penyebab terbukti: aplikasi masih mode Pengembangan membuat API
+mengembalikan 0 komentar tanpa error, walau izin sudah benar.
+Langkah untuk tiap aplikasi (igakariupost, threadspost,
+akariupostpage), alamat halaman yang sama boleh dipakai bertiga:
+a. developers.facebook.com/apps -> pilih aplikasi.
+b. Pengaturan aplikasi -> Dasar.
+c. Isi URL Kebijakan Privasi dan URL Penghapusan Data.
+d. Pilih Kategori, klik Simpan.
+e. Menu Terbitkan -> klik Terbitkan sampai label Diterbitkan.
+f. Buat token BARU sesudah Publish, tempel ke AkariuPost,
+   Simpan Profil, Setup Otomatis, Aktifkan Bot.
+- [SS-3] Pengaturan Dasar terisi dua URL (tutup App Secret).
+- [SS-4] Label Diterbitkan.
+
+3. TOKEN THREADS
+- Kasus penggunaan -> Access the Threads API -> Sesuaikan ->
+  Pengaturan -> Generator Token Pengguna.
+- Akun harus jadi Penguji dan menerima undangan dulu.
+- Izin: threads_basic, threads_content_publish,
+  threads_manage_replies, threads_read_replies,
+  threads_keyword_search (pencarian publik tetap butuh App Review).
+- Token 60 hari, refresh otomatis mingguan oleh aplikasi.
+- [SS-5] Generator token Threads (tutup tokennya).
+
+4. TOKEN INSTAGRAM
+- Akun IG harus Professional (Creator/Business) dan publik.
+- Kasus penggunaan -> Kelola pesan & konten di Instagram ->
+  Sesuaikan -> buat token untuk akun yang sudah jadi Penguji.
+- Izin: instagram_business_basic,
+  instagram_business_content_publish,
+  instagram_business_manage_comments,
+  instagram_business_manage_messages.
+- Token 60 hari, refresh otomatis mingguan.
+- [SS-6] Daftar izin IG siap pengujian.
+
+5. TOKEN FACEBOOK HALAMAN JANGKA PANJANG
+Token dari Graph API Explorer itu pendek (1-2 jam). Token Halaman
+yang diambil dari token pendek ikut pendek. Cara benar:
+a. Graph API Explorer: aplikasi akariupostpage, tambahkan izin
+   pages_show_list, pages_read_engagement, pages_read_user_content,
+   pages_manage_posts, pages_manage_engagement.
+   JANGAN centang business_management (tidak perlu).
+b. Generate Access Token sebagai pengguna (bukan Halaman),
+   setujui, pilih halaman ini dan mendatang.
+c. Di AkariuPost Channel Facebook, isi App ID + App Secret
+   (Pengaturan aplikasi -> Dasar, klik Tampilkan) + token pendek
+   tadi, klik Tukar Jadi Token Halaman Jangka Panjang.
+   Page ID dan token Halaman terisi otomatis, App Secret tidak
+   disimpan. Simpan Profil, Setup Otomatis, Aktifkan Bot.
+d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
+   tidak ada refresh berkala untuk Facebook.
+- Cara manual tanpa aplikasi:
+  https://graph.facebook.com/v23.0/oauth/access_token?grant_type=fb_exchange_token&client_id=APP_ID&client_secret=APP_SECRET&fb_exchange_token=TOKEN_PENDEK
+  lalu https://graph.facebook.com/v23.0/me/accounts?fields=id,name,access_token&access_token=TOKEN_JANGKA_PANJANG
+- [SS-7] Graph API Explorer izin Halaman (tutup token).
+- [SS-8] Tombol tukar token di AkariuPost (tutup isian rahasia).
+
+6. RESPONDER KOMENTAR
+- Hanya mematroli postingan yang tayang lewat AkariuPost,
+  umur maksimal 72 jam, jalan tiap 15 menit.
+- Komentar yang sudah dibalas tercatat, Setup ulang tidak dobel.
+- Trigger kata kunci + file _link.txt: IG kirim DM link,
+  FB tempel link di balasan publik.
+- Komentar umum dibalas AI membaca caption: motivasi nyambung
+  tema, produk nyambung produknya, tidak mengklaim DM/link
+  terkirim, bahasa mengikuti komentar.
+- Sakelar per platform per profil di Balasan Komentar Otomatis.
+- Komentar emoji saja: bawaan dilewati; hidupkan sakelar
+  Balas komentar emoji saja bila ingin dibalas AI.
+- Per konten tidak mau dibalas: tambahkan file
+  nama_feed_noreply.txt di antrean IG/FB.
+- Komentar Halaman sendiri dilewati; tes pakai profil pribadi
+  atau akun lain.
+- [SS-9] Sakelar responder + emoji di AkariuPost.
+- [SS-10] Contoh balasan AI di komentar.
+
+7. ANTRIAN & JADWAL
+- Tiap profil queue/posted sendiri-sendiri, bahan masuk subfolder
+  threads/instagram/facebook, bukan folder queue utama.
+- Urutan date modified tertua tayang duluan, satu jam satu konten.
+- Jam yang sudah lewat membuat antrean pindah besok; atur jam
+  beberapa menit ke depan lalu Aktifkan Bot lagi.
+- File R2 hanya numpang, otomatis dihapus sesudah tayang.
+- [SS-11] Monitoring tiga platform.
+- [SS-12] Kalender klik tanggal.
+
+8. TROUBLESHOOTING
+- Komentar 0 terus: aplikasi Meta belum Publish, atau token
+  dibuat sebelum Publish. Publish lalu token baru.
+- Error 190: akses aplikasi dihapus dari akun, buat token baru.
+- Token Explorer kedaluwarsa: itu token pendek, generate ulang;
+  token Halaman jangka panjang di aplikasi tidak ikut mati.
+- Log tidak berubah: cek tugas Task Scheduler AkariuPost_*,
+  atau jalankan manual node ig-responder.js / fb-responder.js /
+  comment-responder.js di folder proyek.
+- AI gagal: baca baris [AI] di log responder, error Gemini
+  tertulis persis (model 2.5-flash dicoba dulu, lalu 2.0-flash).
+- Jangan pernah mengirim token, App Secret, kata sandi, atau OTP
+  ke chat/screenshot. Tutup bagian itu sebelum membagikan gambar.
 `;
 
 // ====================================================
@@ -347,7 +460,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.4";
+const APP_BUILD = "akariupost-v0.5.5";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
