@@ -104,6 +104,7 @@ const STYLE_TEMPLATES = {
 };
 
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+function emojiReplyEnabled(){ try{ return !!JSON.parse(fs.readFileSync(AI_STYLE_FILE,'utf8')).emoji_reply; }catch(e){ return false; } }
 function geminiErrorText(err) {
   const status = err.response?.status;
   const msg = err.response?.data?.error?.message || err.message || String(err);
@@ -134,7 +135,7 @@ ${commentText}
 ---
 Balas komentar netizen ini dalam Bahasa Indonesia, maksimal ${maxSentences} kalimat.
 ${styleText}
-Sesuaikan balasan dengan konteks postingan. Jangan promosi produk apapun. Jangan pakai tanda kutip di jawabanmu.`;
+Sesuaikan balasan dengan konteks postingan: konten motivasi dibalas nyambung temanya, konten produk dibalas soal produknya. DILARANG mengklaim sudah mengirim DM, link, atau pesan apa pun. DILARANG menyebut link/DM/cek bio/hubungi admin kecuali caption di atas memang menyebutnya. Kalau komentar bertanya harga/cara beli dan caption tidak menyebut caranya, jawab ramah dan arahkan bertanya lebih lanjut di komentar. Balas dalam bahasa yang sama dengan komentar. Jangan pakai tanda kutip di jawabanmu.`;
 
   for (let i = 0; i < GEMINI_API_KEYS.length; i++) {
     for (const model of GEMINI_MODELS) {
@@ -201,6 +202,7 @@ async function runResponder() {
   let newlyReplied = [];
 
   for (const post of recentPosts) {
+    if (post.noReply) { log(`[DIAGNOSIS] Post ${post.postId} dilewati: ditandai _noreply.`); continue; }
     let comments = [];
     try {
       comments = await fetchComments(post.postId);
@@ -224,8 +226,9 @@ async function runResponder() {
       }
 
       const textClean = (comment.text || '').trim();
-      if (textClean.length < MIN_COMMENT_LENGTH || !/[a-zA-Z]/.test(textClean)) {
-        log(`[DIAGNOSIS] Komentar ${comment.id} dari ${commenter} dilewati: terlalu pendek/tanpa huruf.`);
+      if ((textClean.length < MIN_COMMENT_LENGTH || !/[a-zA-Z]/.test(textClean)) && !emojiReplyEnabled()) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dari ${commenter} dilewati: emoji/terlalu pendek (pengaturan balas emoji mati).`);
+        newlyReplied.push(comment.id);
         continue;
       }
 
