@@ -82,6 +82,20 @@ async function fetchComments(postId) {
   return res.data.data || [];
 }
 
+// Username akun sendiri, diambil sekali per jalan dari /me (endpoint yang
+// sama dipakai Cek Token di aplikasi) supaya balasan sendiri dilewati.
+async function fetchOwnUsername() {
+  try {
+    const res = await axios.get(`${THREADS_API_BASE}/me`, {
+      params: { fields: 'id,username', access_token: THREADS_ACCESS_TOKEN },
+    });
+    return res.data.username || null;
+  } catch (err) {
+    log(`[DIAGNOSIS] Gagal ambil username sendiri: ${err.response?.data?.error?.message || err.message}. Balasan sendiri tetap dijaga lewat pencatatan ID balasan.`);
+    return null;
+  }
+}
+
 // ====================================================
 // 3. FILTER: komentar yang layak dijawab
 // ====================================================
@@ -220,6 +234,7 @@ async function main() {
   }
 
   let newlyReplied = [];
+  const ownUsername = await fetchOwnUsername();
 
   for (const post of recentPosts) {
     let comments;
@@ -238,6 +253,13 @@ async function main() {
     log(`[DIAGNOSIS] Post ${post.postId} (${post.type || 'tipe tidak tercatat'}): API mengembalikan ${comments.length} komentar.`);
 
     for (const comment of comments) {
+      // Jangan balas balasan akun sendiri (penyebab balasan berulang).
+      if (ownUsername && comment.username && comment.username.toLowerCase() === ownUsername.toLowerCase()) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: komentar akun sendiri (@${comment.username}).`);
+        newlyReplied.push(comment.id);
+        repliedSet.add(comment.id);
+        continue;
+      }
       if (repliedSet.has(comment.id)) {
         log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: sudah dibalas.`);
         continue;
@@ -273,7 +295,8 @@ try {
           continue;
         }
 
-        await sendReply(replyText, comment.id);
+        const replyId = await sendReply(replyText, comment.id);
+        if (replyId) { newlyReplied.push(replyId); repliedSet.add(replyId); }
         log(`Berhasil balas komentar ${comment.id}: "${replyText}"`);
         newlyReplied.push(comment.id);
       } catch (err) {
@@ -284,7 +307,7 @@ try {
   }
 
   if (newlyReplied.length > 0) {
-    saveJson(REPLIED_COMMENTS_FILE, [...repliedComments, ...newlyReplied]);
+    saveJson(REPLIED_COMMENTS_FILE, [...new Set([...repliedComments, ...newlyReplied])]);
     log(`Selesai. ${newlyReplied.length} komentar baru dibalas.`);
   } else {
     log('Selesai. Tidak ada komentar baru yang perlu dibalas.');
