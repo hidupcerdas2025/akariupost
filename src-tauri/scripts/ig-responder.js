@@ -220,6 +220,13 @@ async function runResponder() {
 
     for (const comment of comments) {
       const commenter = comment.username || comment.from?.username || comment.from?.id || 'tidak diketahui';
+      // Jangan balas komentar/balasan akun sendiri (penyebab balasan berulang).
+      if (comment.from?.id && String(comment.from.id) === String(IG_USER_ID)) {
+        log(`[DIAGNOSIS] Komentar ${comment.id} dilewati: komentar akun sendiri.`);
+        newlyReplied.push(comment.id);
+        repliedComments.add(comment.id);
+        continue;
+      }
       if (repliedComments.has(comment.id)) {
         log(`[DIAGNOSIS] Komentar ${comment.id} dari ${commenter} dilewati: sudah dibalas.`);
         continue;
@@ -249,12 +256,14 @@ async function runResponder() {
               log(`[SUKSES DM] Pesan affiliate terkirim!`);
               
               // 2. Balas komen publik (Cek DM ya kak)
-              await replyCommentPublicly(comment.id, rule.reply_comment);
+              const replyId = await replyCommentPublicly(comment.id, rule.reply_comment);
+              if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
             } catch (dmErr) {
               // FALLBACK: Kalau DM gagal (misal netizen private akun)
               log(`[GAGAL DM] Akun mungkin diprivate. Fallback ke komen publik.`);
               const fallbackText = `Halo kak! Sayang sekali DM kakak tidak bisa kami kirimi pesan 😢. Ini link produknya ya kak: ${post.affiliateLink}`;
-              await replyCommentPublicly(comment.id, fallbackText);
+              const replyId = await replyCommentPublicly(comment.id, fallbackText);
+              if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
             }
             newlyReplied.push(comment.id);
 
@@ -263,7 +272,8 @@ async function runResponder() {
             log(`[HYBRID] Komen tidak ada trigger jualan, melempar ke AI Gemini...`);
             const aiReply = await generateAiReply(post.captionText, textClean);
             if (aiReply) {
-              await replyCommentPublicly(comment.id, aiReply);
+              const replyId = await replyCommentPublicly(comment.id, aiReply);
+              if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
               log(`[SUKSES AI] Balas komen umum di post jualan: "${aiReply}"`);
               newlyReplied.push(comment.id);
             } else {
@@ -276,7 +286,8 @@ async function runResponder() {
         else {
           const aiReply = await generateAiReply(post.captionText, textClean);
           if (aiReply) {
-            await replyCommentPublicly(comment.id, aiReply);
+            const replyId = await replyCommentPublicly(comment.id, aiReply);
+            if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
             log(`[SUKSES AI] Balas komen: "${aiReply}"`);
             newlyReplied.push(comment.id);
           } else {
@@ -292,7 +303,7 @@ async function runResponder() {
 
   // Simpan ID komentar yang sudah dibalas agar tidak di-spam bot berulang kali
   if (newlyReplied.length > 0) {
-    const allReplied = [...Array.from(repliedComments), ...newlyReplied];
+    const allReplied = [...new Set([...Array.from(repliedComments), ...newlyReplied])];
     // Batasi memori agar file JSON tidak bengkak (simpan 5000 komen terakhir saja)
     const trimmedReplied = allReplied.length > 5000 ? allReplied.slice(allReplied.length - 5000) : allReplied;
     saveJson(REPLIED_COMMENTS_FILE, trimmedReplied);
