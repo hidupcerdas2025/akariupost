@@ -241,14 +241,16 @@ async function runResponder() {
             log('[SKIP] Rule trigger tidak punya teks balasan.');
             continue;
           }
-          await replyComment(comment.id, replyText);
+          const replyId = await replyComment(comment.id, replyText);
+          if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
           log('[SUKSES TRIGGER] Komentar dibalas sesuai rule.');
           newlyReplied.push(comment.id);
           repliedComments.add(comment.id);
         } else {
           const aiReply = await generateAiReply(post.captionText, textClean);
           if (aiReply) {
-            await replyComment(comment.id, aiReply);
+            const replyId = await replyComment(comment.id, aiReply);
+            if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
             log(`[SUKSES AI] Balas komen: "${aiReply}"`);
             newlyReplied.push(comment.id);
             repliedComments.add(comment.id);
@@ -264,7 +266,7 @@ async function runResponder() {
   }
 
   if (newlyReplied.length > 0) {
-    const allReplied = [...Array.from(repliedComments), ...newlyReplied];
+    const allReplied = [...new Set([...Array.from(repliedComments), ...newlyReplied])];
     const trimmedReplied = allReplied.length > 5000 ? allReplied.slice(allReplied.length - 5000) : allReplied;
     saveJson(REPLIED_COMMENTS_FILE, trimmedReplied);
     log(`Selesai. ${newlyReplied.length} komentar baru berhasil dibalas.`);
