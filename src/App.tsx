@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.5 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.6 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -303,8 +303,8 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
   Balas komentar emoji saja bila ingin dibalas AI.
 - Per konten tidak mau dibalas: tambahkan file
   nama_feed_noreply.txt di antrean IG/FB.
-- Komentar Halaman sendiri dilewati; tes pakai profil pribadi
-  atau akun lain.
+- Komentar/balasan akun sendiri dilewati di IG, Threads, dan FB;
+  tes pakai profil pribadi atau akun lain.
 - [SS-9] Sakelar responder + emoji di AkariuPost.
 - [SS-10] Contoh balasan AI di komentar.
 
@@ -319,6 +319,9 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 - [SS-12] Kalender klik tanggal.
 
 8. TROUBLESHOOTING
+- Balasan berulang membalas diri sendiri: sudah diperbaiki
+  v0.5.6. Pasang update, Setup Otomatis sekali, Aktifkan Bot;
+  balasan lama yang sudah terlanjur tayang hapus manual.
 - Komentar 0 terus: aplikasi Meta belum Publish, atau token
   dibuat sebelum Publish. Publish lalu token baru.
 - Error 190: akses aplikasi dihapus dari akun, buat token baru.
@@ -460,7 +463,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.5";
+const APP_BUILD = "akariupost-v0.5.6";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
