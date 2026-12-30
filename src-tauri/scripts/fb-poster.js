@@ -213,6 +213,21 @@ function scanQueue() {
   return groups;
 }
 
+// Urutan tayang: paket lama tanpa nomor dulu (date modified tertua),
+// lalu paket bernomor tanggal-urutan (mis. 20261231-01-...) sesuai nomornya.
+// Nomor di nama file tidak berubah walau agen edit bulk / upload Drive /
+// rclone mengacak date modified.
+function queueOrderCompare(a, b) {
+  const key = (c) => {
+    const m = c.id.match(/^(\d{8}-\d{2})-/);
+    return m ? [1, m[1]] : [0, ''];
+  };
+  const ka = key(a), kb = key(b);
+  if (ka[0] !== kb[0]) return ka[0] - kb[0];
+  if (ka[1] !== kb[1]) return ka[1] < kb[1] ? -1 : 1;
+  return a.time - b.time;
+}
+
 function getNextItem() {
   const groups = scanQueue();
   const candidates = [];
@@ -223,7 +238,7 @@ function getNextItem() {
   }
 
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => a.time - b.time);
+  candidates.sort(queueOrderCompare);
   return candidates[0];
 }
 
