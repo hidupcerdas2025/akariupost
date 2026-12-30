@@ -855,7 +855,23 @@ fn scan_queue_folder(queue_effective: &str, channel: &str) -> Vec<String> {
         }
     }
     let mut names: Vec<(String, std::time::SystemTime)> = earliest.into_iter().collect();
-    names.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    // Sama seperti script poster: tanpa nomor dulu (date modified tertua),
+    // lalu bernomor tanggal-urutan (20261231-01-...) sesuai nomornya.
+    let order_key = |n: &str| -> (u8, String) {
+        let b = n.as_bytes();
+        let numbered = b.len() > 11
+            && b[..8].iter().all(|c| c.is_ascii_digit())
+            && b[8] == b'-'
+            && b[9..11].iter().all(|c| c.is_ascii_digit())
+            && b[11] == b'-';
+        if numbered { (1, n[..11].to_string()) } else { (0, String::new()) }
+    };
+    names.sort_by(|a, b| {
+        order_key(&a.0)
+            .cmp(&order_key(&b.0))
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.0.cmp(&b.0))
+    });
     names.into_iter().map(|(n, _)| n).collect()
 }
 
