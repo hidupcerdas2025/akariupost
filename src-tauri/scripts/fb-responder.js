@@ -247,8 +247,13 @@ async function runResponder() {
           newlyReplied.push(comment.id);
           repliedComments.add(comment.id);
         } else {
-          const aiReply = await generateAiReply(post.captionText, textClean);
+          let aiReply = await generateAiReply(post.captionText, textClean);
           if (aiReply) {
+            // Postingan berlink: link produk selalu ditempel di baris
+            // terakhir balasan, audiens tidak perlu tahu kata kunci.
+            if (post.affiliateLink && !aiReply.includes(post.affiliateLink)) {
+              aiReply = `${aiReply}\n${post.affiliateLink}`;
+            }
             const replyId = await replyComment(comment.id, aiReply);
             if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
             log(`[SUKSES AI] Balas komen: "${aiReply}"`);
