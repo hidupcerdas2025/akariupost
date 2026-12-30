@@ -128,7 +128,7 @@ ${commentText}
 ---
 Balas komentar netizen ini dalam Bahasa Indonesia, maksimal ${maxSentences} kalimat.
 ${styleText}
-Sesuaikan balasan dengan konteks postingan: konten motivasi dibalas nyambung temanya, konten produk dibalas soal produknya. DILARANG mengklaim sudah mengirim DM, link, atau pesan apa pun. DILARANG menyebut link/DM/cek bio/hubungi admin kecuali caption di atas memang menyebutnya. Kalau komentar bertanya harga/cara beli dan caption tidak menyebut caranya, jawab ramah dan arahkan bertanya lebih lanjut di komentar. Balas dalam bahasa yang sama dengan komentar. Jangan pakai tanda kutip di jawabanmu.`;
+Sesuaikan balasan dengan konteks postingan: konten motivasi dibalas nyambung temanya, konten produk dibalas soal produknya. DILARANG mengklaim sudah mengirim DM, link, atau pesan apa pun. DILARANG menyebut link/DM/cek bio/hubungi admin dan DILARANG menyuruh komentar kata kunci apa pun, karena link produk sudah otomatis ditempel di bawah balasan ini. Abaikan ajakan komen kata kunci di caption. Kalau komentar bertanya harga/cara beli dan caption tidak menyebut caranya, jawab ramah dan arahkan bertanya lebih lanjut di komentar. Balas dalam bahasa yang sama dengan komentar. Jangan pakai tanda kutip di jawabanmu.`;
 
   for (let i = 0; i < GEMINI_API_KEYS.length; i++) {
     for (const model of GEMINI_MODELS) {
