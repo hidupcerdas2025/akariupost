@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.6 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.7 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -320,7 +320,7 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 
 8. TROUBLESHOOTING
 - Balasan berulang membalas diri sendiri: sudah diperbaiki
-  v0.5.6. Pasang update, Setup Otomatis sekali, Aktifkan Bot;
+  v0.5.7. Pasang update, Setup Otomatis sekali, Aktifkan Bot;
   balasan lama yang sudah terlanjur tayang hapus manual.
 - Komentar 0 terus: aplikasi Meta belum Publish, atau token
   dibuat sebelum Publish. Publish lalu token baru.
@@ -463,7 +463,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.6";
+const APP_BUILD = "akariupost-v0.5.7";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -1068,7 +1068,7 @@ export default function App() {
                 <>
                   <span className="dash-highlight">Ada {dashboard.queue_count} konten antre</span>
                   Target: "{dashboard.next_in_queue}"<br/>
-                  Jam: <span style={{color: "#86efac"}}>{getNextScheduleInfo(config.schedule.threads.poster_times)}</span>
+                  Jam: <span style={{color: theme === "light" ? "#15803d" : "#86efac", fontWeight: 700}}>{getNextScheduleInfo(config.schedule.threads.poster_times)}</span>
                 </>
               ) : "Antrean kosong, mohon isi Queue"}
             </div>
@@ -1101,7 +1101,7 @@ export default function App() {
                 <>
                   <span className="dash-highlight">Ada {dashboard.ig_queue_count} konten antre</span>
                   Target: "{dashboard.ig_next_in_queue}"<br/>
-                  Jam: <span style={{color: "#86efac"}}>{config.channels.instagram.enabled ? getNextScheduleInfo(config.schedule.instagram.poster_times) : "Channel nonaktif"}</span>
+                  Jam: <span style={{color: theme === "light" ? "#15803d" : "#86efac", fontWeight: 700}}>{config.channels.instagram.enabled ? getNextScheduleInfo(config.schedule.instagram.poster_times) : "Channel nonaktif"}</span>
                 </>
               ) : "Antrean kosong, mohon isi Queue/instagram"}
             </div>
@@ -1134,7 +1134,7 @@ export default function App() {
                 <>
                   <span className="dash-highlight">Ada {dashboard.fb_queue_count} konten antre</span>
                   Target: "{dashboard.fb_next_in_queue}"<br/>
-                  Jam: <span style={{color: "#86efac"}}>{config.channels.facebook.enabled ? getNextScheduleInfo(config.schedule.facebook.poster_times) : "Channel nonaktif"}</span>
+                  Jam: <span style={{color: theme === "light" ? "#15803d" : "#86efac", fontWeight: 700}}>{config.channels.facebook.enabled ? getNextScheduleInfo(config.schedule.facebook.poster_times) : "Channel nonaktif"}</span>
                 </>
               ) : "Antrean kosong, mohon isi Queue/facebook"}
             </div>
