@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.8 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.9 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -320,7 +320,7 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 
 8. TROUBLESHOOTING
 - Balasan berulang membalas diri sendiri: sudah diperbaiki
-  v0.5.8. Pasang update, Setup Otomatis sekali, Aktifkan Bot;
+  v0.5.9. Pasang update, Setup Otomatis sekali, Aktifkan Bot;
   balasan lama yang sudah terlanjur tayang hapus manual.
 - Komentar 0 terus: aplikasi Meta belum Publish, atau token
   dibuat sebelum Publish. Publish lalu token baru.
@@ -463,7 +463,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.8";
+const APP_BUILD = "akariupost-v0.5.9";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
