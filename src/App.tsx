@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.9 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.10 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -70,8 +70,11 @@ C. FACEBOOK HALAMAN (Pages API)
                                             (multi-foto)
       - nama_video.txt + nama_video.mp4     (video feed)
       - nama_reels.txt + nama_reels.mp4     (reels, vertikal 9:16)
-      - nama_feed_link.txt                  (link affiliate, ditempel
-                                             di balasan komentar trigger)
+      - nama_feed_link.txt                  (link affiliate; untuk
+                                             reels/video dikirim sebagai
+                                             komentar pertama Halaman
+                                             sekitar 3 menit sesudah
+                                             tayang lalu dicoba sematkan)
 
 D. CLOUDFLARE R2 (Untuk Hosting Gambar/Video Sementara)
    1. Account ID: Dari dashboard Cloudflare -> R2 -> Kanan atas.
@@ -205,8 +208,12 @@ FACEBOOK HALAMAN (caption bisa panjang; gambar JPG/PNG diterima):
 - Video feed    : nama_video.txt + nama_video.mp4
 - Reels         : nama_reels.txt + nama_reels.mp4
                   (vertikal 9:16, 1080x1920, durasi 3-90 detik)
-- Link affiliate: nama_feed_link.txt (isi link; ditempel di balasan
-                  komentar kata kunci, misal "link")
+- Link affiliate: nama_reels_link.txt / nama_video_link.txt (isi link;
+                  caption TANPA link dan JANGAN menyuruh komen LINK.
+                  Cukup tulis linknya ada di balasan komentar. Sekitar
+                  3 menit sesudah reels/video tayang, Halaman otomatis
+                  komentar pertama "Link produknya di sini ya: <link>"
+                  lalu aplikasi mencoba menyematkan komentar itu)
 
 ATURAN CAPTION:
 - File .txt berisi caption persis seperti akan tampil, UTF-8.
@@ -293,8 +300,13 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 - Hanya mematroli postingan yang tayang lewat AkariuPost,
   umur maksimal 72 jam, jalan tiap 15 menit.
 - Komentar yang sudah dibalas tercatat, Setup ulang tidak dobel.
-- Trigger kata kunci + file _link.txt: IG kirim DM link,
-  FB tempel link di balasan publik.
+- Trigger kata kunci + file _link.txt: IG tetap komen LINK lalu
+  link dikirim ke DM. Threads tetap balasan otomatis. Facebook
+  reels/video ber-_link.txt otomatis mendapat komentar pertama
+  Halaman berisi link sekitar 3 menit sesudah tayang, tanpa menunggu
+  komentar masuk, lalu aplikasi mencoba menyematkannya. Balasan
+  trigger/AI Facebook juga tetap menempel link; template lama yang
+  menyuruh audiens komen kata kunci diganti otomatis.
 - Komentar umum dibalas AI membaca caption: motivasi nyambung
   tema, produk nyambung produknya, tidak mengklaim DM/link
   terkirim, bahasa mengikuti komentar.
@@ -320,7 +332,7 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 
 8. TROUBLESHOOTING
 - Balasan berulang membalas diri sendiri: sudah diperbaiki
-  v0.5.9. Pasang update, Setup Otomatis sekali, Aktifkan Bot;
+  v0.5.10. Pasang update, Setup Otomatis sekali, Aktifkan Bot;
   balasan lama yang sudah terlanjur tayang hapus manual.
 - Komentar 0 terus: aplikasi Meta belum Publish, atau token
   dibuat sebelum Publish. Publish lalu token baru.
@@ -330,6 +342,12 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 - Log tidak berubah: cek tugas Task Scheduler AkariuPost_*,
   atau jalankan manual node ig-responder.js / fb-responder.js /
   comment-responder.js di folder proyek.
+- Komentar link FB tidak muncul/tidak tersemat: baca
+  fb-link-commenter.log. Komentar link hanya untuk reels/video
+  ber-_link.txt tanpa _noreply, jatuh tempo sekitar 3 menit
+  sesudah tayang dan tugasnya jalan tiap menit. Bila log menulis
+  pin-failed atau pin-unverified, komentar link tetap terkirim
+  tetapi penyematan perlu dicek/dilakukan manual di Halaman.
 - AI gagal: baca baris [AI] di log responder, error Gemini
   tertulis persis (model 2.5-flash dicoba dulu, lalu 2.0-flash).
 - Jangan pernah mengirim token, App Secret, kata sandi, atau OTP
@@ -463,7 +481,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.9";
+const APP_BUILD = "akariupost-v0.5.10";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -1241,7 +1259,7 @@ export default function App() {
         {fbExchangeMsg && <p className="hint" style={{ marginTop: 6 }}>{fbExchangeMsg}</p>}
 
         <span className="hint" style={{ marginTop: 6 }}>
-          Bahan masuk subfolder queue/facebook: nama.txt (teks), nama_feed.jpg/png (satu foto), nama_feed_slide1.jpg (multi-foto), nama_video.mp4 (video feed), nama_reels.mp4 (reels), nama_feed_link.txt untuk link di balasan komentar.
+          Bahan masuk subfolder queue/facebook: nama.txt (teks), nama_feed.jpg/png (satu foto), nama_feed_slide1.jpg (multi-foto), nama_video.mp4 (video feed), nama_reels.mp4 (reels), nama_reels_link.txt/nama_video_link.txt untuk komentar link pertama otomatis.
         </span>
       </section>
 

@@ -37,6 +37,7 @@ const SCRIPT_IG_RESPONDER: &str = include_str!("../scripts/ig-responder.js");
 const SCRIPT_IG_REFRESH_TOKEN: &str = include_str!("../scripts/ig-refresh-token.js");
 const SCRIPT_FB_POSTER: &str = include_str!("../scripts/fb-poster.js");
 const SCRIPT_FB_RESPONDER: &str = include_str!("../scripts/fb-responder.js");
+const SCRIPT_FB_LINK_COMMENTER: &str = include_str!("../scripts/fb-link-commenter.js");
 const SCRIPT_TRIGGER_RULES: &str = include_str!("../scripts/trigger-rules.json");
 const SCRIPT_PACKAGE_JSON: &str = include_str!("../scripts/package.json");
 
@@ -467,6 +468,7 @@ fn task_name_ig_responder(slug: &str) -> String { format!("AkariuPost_{slug}_Ins
 fn task_name_ig_refresh_token(slug: &str) -> String { format!("AkariuPost_{slug}_InstagramRefreshToken") }
 fn task_name_fb_poster(slug: &str, index: u32) -> String { format!("AkariuPost_{slug}_FacebookPoster_{index}") }
 fn task_name_fb_responder(slug: &str) -> String { format!("AkariuPost_{slug}_FacebookResponder") }
+fn task_name_fb_link_commenter(slug: &str) -> String { format!("AkariuPost_{slug}_FacebookLinkCommenter") }
 
 fn run_schtasks(args: &[&str]) -> String {
     let output = hidden_command("schtasks").args(args).output();
@@ -509,6 +511,7 @@ fn cleanup_facebook_tasks(slug: &str) {
         delete_task_silent(&task_name_fb_poster(slug, i));
     }
     delete_task_silent(&task_name_fb_responder(slug));
+    delete_task_silent(&task_name_fb_link_commenter(slug));
 }
 
 fn cleanup_tasks_for_profile(profile_name: &str) {
@@ -681,6 +684,17 @@ fn apply_schedule(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>
             ]);
             log.push(format!("[{} - Facebook Responder tiap {interval} menit] {result}", profile.name));
         }
+
+        // Komentar link pertama reels/video jalan sendiri tiap menit,
+        // tidak tergantung sakelar balasan AI dan tidak menunggu komentar.
+        let name_link = task_name_fb_link_commenter(&slug);
+        delete_task_silent(&name_link);
+        let script_link = format!("{project}\\fb-link-commenter.js");
+        let tr_link = build_tr_value(node_exe, &script_link);
+        let result = run_schtasks(&[
+            "/Create", "/SC", "MINUTE", "/MO", "1", "/TN", &name_link, "/TR", &tr_link, "/RU", "SYSTEM", "/F",
+        ]);
+        log.push(format!("[{} - Facebook Link Commenter tiap 1 menit] {result}", profile.name));
     } else {
         cleanup_facebook_tasks(&slug);
         log.push(format!("[{} - Facebook] Channel nonaktif, jadwal Facebook dicabut.", profile.name));
@@ -733,6 +747,7 @@ fn setup_project(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>,
     log.push(write_embedded_always(&project, "ig-refresh-token.js", SCRIPT_IG_REFRESH_TOKEN));
     log.push(write_embedded_always(&project, "fb-poster.js", SCRIPT_FB_POSTER));
     log.push(write_embedded_always(&project, "fb-responder.js", SCRIPT_FB_RESPONDER));
+    log.push(write_embedded_always(&project, "fb-link-commenter.js", SCRIPT_FB_LINK_COMMENTER));
     log.push(write_embedded_if_missing(&project, "trigger-rules.json", SCRIPT_TRIGGER_RULES));
     log.push(write_embedded_if_missing(&project, "package.json", SCRIPT_PACKAGE_JSON));
 

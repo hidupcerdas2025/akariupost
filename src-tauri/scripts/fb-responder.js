@@ -5,7 +5,9 @@
 // 1. Komentar cocok trigger kata kunci (trigger-rules.json) -> balas
 //    teks rule; bila postingan punya link affiliate (_link.txt),
 //    linknya ditempel di balasan publik yang sama (FB tidak ada auto-DM).
+//    Template lama yang menyuruh audiens komen kata kunci diganti otomatis.
 // 2. Komentar lain -> balasan AI Gemini sesuai gaya bahasa profil.
+// Komentar link pertama reels/video ditangani fb-link-commenter.js.
 // Komentar dari Halaman sendiri dilewati agar tidak membalas diri sendiri.
 // Butuh izin pages_manage_posts + pages_read_engagement.
 
@@ -85,6 +87,16 @@ function matchTriggerRule(commentText) {
     if (matched) return rule;
   }
   return null;
+}
+
+function sanitizeFacebookTriggerReply(replyText) {
+  const text = String(replyText || '').trim();
+  const tellsAudienceToCommentKeyword =
+    /\b(komen|comment|ketik|tulis)\b[^\n]{0,40}\b(link|kata kunci|keyword)\b/i.test(text) ||
+    /\bsilakan\s+(komen|comment|ketik|tulis)\b/i.test(text);
+  return tellsAudienceToCommentKeyword
+    ? 'Ini link produknya kak, silakan dicek ya 🙏'
+    : text;
 }
 
 // ====================================================
@@ -233,7 +245,7 @@ async function runResponder() {
       try {
         const rule = matchTriggerRule(textClean);
         if (rule) {
-          let replyText = rule.reply || rule.reply_comment || '';
+          let replyText = sanitizeFacebookTriggerReply(rule.reply || rule.reply_comment || '');
           if (post.affiliateLink && !replyText.includes(post.affiliateLink)) {
             replyText = replyText ? `${replyText}\n${post.affiliateLink}` : post.affiliateLink;
           }

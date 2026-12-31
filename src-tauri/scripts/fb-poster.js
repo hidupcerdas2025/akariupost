@@ -10,7 +10,9 @@
 //    (start -> upload ke rupload.facebook.com dengan header file_url
 //     R2 + Authorization OAuth page token -> finish PUBLISHED)
 // 6. nama_feed_link.txt (opsional)       -> link affiliate disimpan di
-//    fb-posted-index.json untuk fb-responder.js
+//    fb-posted-index.json untuk fb-responder.js. Khusus reels/video,
+//    fb-link-commenter.js mengirim komentar link pertama sekitar
+//    3 menit sesudah tayang lalu mencoba menyematkannya.
 // Jalur token: Page Access Token (graph.facebook.com). Media gambar/video
 // diupload dulu ke Cloudflare R2, Meta mengambilnya dari URL publik,
 // file R2 dibersihkan sesudah tayang. File state dipisah dari channel
@@ -444,7 +446,8 @@ async function main() {
       // 1. Simpan ke database posted-index (dibaca Dashboard dan fb-responder)
       let index = readJsonSafe(POSTED_INDEX_FILE, []);
       if (!Array.isArray(index)) index = [];
-      index.push({
+      const postedAt = new Date();
+      const entry = {
         name: id,
         postId: postId,
         type: affiliateLink ? 'jualan' : 'nonjualan',
@@ -452,8 +455,16 @@ async function main() {
         captionText: text,
         affiliateLink: affiliateLink,
         noReply: !!group.noReply,
-        postedAt: new Date().toISOString()
-      });
+        postedAt: postedAt.toISOString()
+      };
+      if (affiliateLink && !group.noReply && ['reels', 'video'].includes(group.type)) {
+        entry.linkComment = {
+          status: 'pending',
+          dueAt: new Date(postedAt.getTime() + 3 * 60 * 1000).toISOString(),
+          attempts: 0
+        };
+      }
+      index.push(entry);
       writeJsonAtomic(POSTED_INDEX_FILE, index);
 
       // 2. Rapikan hitungan gagal & pindah file
