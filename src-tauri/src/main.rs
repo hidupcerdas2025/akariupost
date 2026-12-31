@@ -685,7 +685,7 @@ fn apply_schedule(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>
             log.push(format!("[{} - Facebook Responder tiap {interval} menit] {result}", profile.name));
         }
 
-        // Komentar link pertama reels/video jalan sendiri tiap menit,
+        // Komentar link pertama feed/reels/video jalan sendiri tiap menit,
         // tidak tergantung sakelar balasan AI dan tidak menunggu komentar.
         let name_link = task_name_fb_link_commenter(&slug);
         delete_task_silent(&name_link);

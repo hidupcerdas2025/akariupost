@@ -1,5 +1,5 @@
 // fb-link-commenter.js
-// Komentar link pertama Facebook Halaman untuk reels/video jualan.
+// Komentar link pertama Facebook Halaman untuk feed/reels/video jualan.
 // fb-poster.js mencatat pekerjaan pending di fb-posted-index.json dengan
 // dueAt sekitar 3 menit sesudah tayang. Skrip ringan ini dijadwalkan tiap
 // menit, mengirim satu komentar Halaman berisi link dari _link.txt, lalu
@@ -132,7 +132,7 @@ function isDue(entry, now) {
   const job = entry.linkComment;
   if (!job || job.status !== 'pending') return false;
   if (!entry.postId || !entry.affiliateLink) return false;
-  if (!['reels', 'video'].includes(entry.postFormat)) return false;
+  if (!['feed', 'reels', 'video'].includes(entry.postFormat)) return false;
   const dueAt = new Date(job.dueAt || entry.postedAt).getTime();
   return Number.isFinite(dueAt) && dueAt <= now;
 }

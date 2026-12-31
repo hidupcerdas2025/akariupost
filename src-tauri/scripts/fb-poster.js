@@ -10,7 +10,7 @@
 //    (start -> upload ke rupload.facebook.com dengan header file_url
 //     R2 + Authorization OAuth page token -> finish PUBLISHED)
 // 6. nama_feed_link.txt (opsional)       -> link affiliate disimpan di
-//    fb-posted-index.json untuk fb-responder.js. Khusus reels/video,
+//    fb-posted-index.json untuk fb-responder.js. Untuk feed/reels/video,
 //    fb-link-commenter.js mengirim komentar link pertama sekitar
 //    3 menit sesudah tayang lalu mencoba menyematkannya.
 // Jalur token: Page Access Token (graph.facebook.com). Media gambar/video
@@ -457,7 +457,7 @@ async function main() {
         noReply: !!group.noReply,
         postedAt: postedAt.toISOString()
       };
-      if (affiliateLink && !group.noReply && ['reels', 'video'].includes(group.type)) {
+      if (affiliateLink && !group.noReply && ['feed', 'reels', 'video'].includes(group.type)) {
         entry.linkComment = {
           status: 'pending',
           dueAt: new Date(postedAt.getTime() + 3 * 60 * 1000).toISOString(),

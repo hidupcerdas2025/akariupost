@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.10 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.11 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -71,7 +71,7 @@ C. FACEBOOK HALAMAN (Pages API)
       - nama_video.txt + nama_video.mp4     (video feed)
       - nama_reels.txt + nama_reels.mp4     (reels, vertikal 9:16)
       - nama_feed_link.txt                  (link affiliate; untuk
-                                             reels/video dikirim sebagai
+                                             feed/reels/video dikirim sebagai
                                              komentar pertama Halaman
                                              sekitar 3 menit sesudah
                                              tayang lalu dicoba sematkan)
@@ -208,10 +208,11 @@ FACEBOOK HALAMAN (caption bisa panjang; gambar JPG/PNG diterima):
 - Video feed    : nama_video.txt + nama_video.mp4
 - Reels         : nama_reels.txt + nama_reels.mp4
                   (vertikal 9:16, 1080x1920, durasi 3-90 detik)
-- Link affiliate: nama_reels_link.txt / nama_video_link.txt (isi link;
+- Link affiliate: nama_feed_link.txt / nama_reels_link.txt /
+                  nama_video_link.txt (isi link;
                   caption TANPA link dan JANGAN menyuruh komen LINK.
                   Cukup tulis linknya ada di balasan komentar. Sekitar
-                  3 menit sesudah reels/video tayang, Halaman otomatis
+                  3 menit sesudah feed/reels/video tayang, Halaman otomatis
                   komentar pertama "Link produknya di sini ya: <link>"
                   lalu aplikasi mencoba menyematkan komentar itu)
 
@@ -302,7 +303,7 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 - Komentar yang sudah dibalas tercatat, Setup ulang tidak dobel.
 - Trigger kata kunci + file _link.txt: IG tetap komen LINK lalu
   link dikirim ke DM. Threads tetap balasan otomatis. Facebook
-  reels/video ber-_link.txt otomatis mendapat komentar pertama
+  feed/reels/video ber-_link.txt otomatis mendapat komentar pertama
   Halaman berisi link sekitar 3 menit sesudah tayang, tanpa menunggu
   komentar masuk, lalu aplikasi mencoba menyematkannya. Balasan
   trigger/AI Facebook juga tetap menempel link; template lama yang
@@ -343,7 +344,7 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
   atau jalankan manual node ig-responder.js / fb-responder.js /
   comment-responder.js di folder proyek.
 - Komentar link FB tidak muncul/tidak tersemat: baca
-  fb-link-commenter.log. Komentar link hanya untuk reels/video
+  fb-link-commenter.log. Komentar link hanya untuk feed/reels/video
   ber-_link.txt tanpa _noreply, jatuh tempo sekitar 3 menit
   sesudah tayang dan tugasnya jalan tiap menit. Bila log menulis
   pin-failed atau pin-unverified, komentar link tetap terkirim
@@ -481,7 +482,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.10";
+const APP_BUILD = "akariupost-v0.5.11";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
