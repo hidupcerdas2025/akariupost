@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.13 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.14 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -226,7 +226,8 @@ INSTAGRAM (caption maks 2.200 karakter; gambar WAJIB JPEG, PNG ditolak):
 - Story         : nama_story.jpg atau nama_story.mp4 (9:16, tanpa
                   caption, teks di dalam gambarnya saja)
 - Link affiliate: nama_feed_link.txt (isi link; terkirim sebagai DM
-  otomatis ke orang yang komentar kata kunci, misal "link")
+  otomatis ke orang yang komentar LINK atau menunjukkan niat beli,
+  misal "belinya dimana", "gimana belinya", "harga berapa")
 Nama dasar bebas, yang wajib adalah akhirannya: _feed, _reels,
 _story, _slide(angka), _link. Contoh paket carousel:
   skincare_feed.txt, skincare_feed_slide1.jpg, skincare_feed_slide2.jpg,
@@ -335,8 +336,10 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 - Hanya mematroli postingan yang tayang lewat AkariuPost,
   umur maksimal 72 jam, jalan tiap 15 menit.
 - Komentar yang sudah dibalas tercatat, Setup ulang tidak dobel.
-- Trigger kata kunci + file _link.txt: IG tetap komen LINK lalu
-  link dikirim ke DM. Threads tetap balasan otomatis. Facebook
+- Trigger kata kunci + file _link.txt: IG komen LINK atau komentar
+  niat beli seperti "belinya dimana", "gimana belinya", dan
+  "harga berapa" memicu link dikirim ke DM, lalu komentar publik
+  diberi tahu DM sudah terkirim. Komentar umum tetap dibalas AI. Threads tetap balasan otomatis. Facebook
   feed/reels/video ber-_link.txt otomatis mendapat komentar pertama
   Halaman berisi link sekitar 3 menit sesudah tayang, tanpa menunggu
   komentar masuk, lalu aplikasi mencoba menyematkannya. Balasan
@@ -527,7 +530,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.13";
+const APP_BUILD = "akariupost-v0.5.14";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {

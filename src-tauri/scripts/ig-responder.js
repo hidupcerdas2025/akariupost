@@ -93,13 +93,44 @@ async function sendPrivateReplyDM(commentId, text) {
 // ====================================================
 // 3. LOGIKA TRIGGER JUALAN
 // ====================================================
-function matchTriggerRule(commentText) {
-  const rulesConfig = loadJson(TRIGGER_RULES_FILE, { rules: [] });
-  const lowerText = commentText.toLowerCase();
+const DEFAULT_DM_MESSAGE = 'Halo kak, ini link produknya ya. Harga dan detailnya bisa dicek di sini 🙏';
+const DEFAULT_REPLY_COMMENT = 'Sudah saya kirim link produknya ke DM ya kak 🙏';
 
-  for (const rule of rulesConfig.rules) {
-    const matched = rule.keywords.some(kw => lowerText.includes(kw.toLowerCase()));
-    if (matched) return rule; // Mengembalikan 1 paket rule (reply_comment & dm_message)
+// Niat beli tidak selalu memakai kata LINK. Deteksi bawaan ini tetap
+// bekerja walau trigger-rules.json lama di Folder Proyek belum diganti.
+const PURCHASE_INTENT_PATTERNS = [
+  /\blink\b/i,
+  /\b(harga|berapa|price)\b/i,
+  /\b(order|cod|checkout|check\s*out|keranjang|shopee)\b/i,
+  /\b(beli|belinya|pembelian)\b.{0,24}\b(dimana|di\s*mana|gimana|bagaimana|caranya|cara)\b/i,
+  /\b(dimana|di\s*mana|gimana|bagaimana|caranya|cara)\b.{0,24}\b(beli|belinya|order|checkout)\b/i,
+  /\b(mau|pengen|pingin|ingin|pengin)\b.{0,16}\b(beli|order|checkout)\b/i,
+  /\b(dijual|jualan|toko|tokonya)\b.{0,16}\b(dimana|di\s*mana)\b/i,
+];
+
+function normalizeTriggerRule(rule) {
+  const source = rule || {};
+  return {
+    ...source,
+    // trigger-rules.json lama memakai "reply"; responder IG lama membaca
+    // "dm_message" dan "reply_comment" saja sehingga nilainya undefined.
+    dm_message: String(source.dm_message || source.reply || DEFAULT_DM_MESSAGE).trim() || DEFAULT_DM_MESSAGE,
+    reply_comment: String(source.reply_comment || DEFAULT_REPLY_COMMENT).trim() || DEFAULT_REPLY_COMMENT,
+  };
+}
+
+function matchTriggerRule(commentText) {
+  const text = String(commentText || '');
+  if (PURCHASE_INTENT_PATTERNS.some(pattern => pattern.test(text))) {
+    return normalizeTriggerRule({});
+  }
+
+  const rulesConfig = loadJson(TRIGGER_RULES_FILE, { rules: [] });
+  const lowerText = text.toLowerCase();
+
+  for (const rule of rulesConfig.rules || []) {
+    const matched = (rule.keywords || []).some(kw => lowerText.includes(String(kw).toLowerCase()));
+    if (matched) return normalizeTriggerRule(rule);
   }
   return null;
 }
@@ -260,20 +291,31 @@ async function runResponder() {
             log(`Trigger jualan cocok! Mengirim DM ke netizen...`);
             const fullDmText = `${rule.dm_message}\n${post.affiliateLink}`;
             
+            let dmSent = false;
             try {
               // 1. Coba kirim DM dulu (Private Reply)
               await sendPrivateReplyDM(comment.id, fullDmText);
+              dmSent = true;
               log(`[SUKSES DM] Pesan affiliate terkirim!`);
-              
-              // 2. Balas komen publik (Cek DM ya kak)
-              const replyId = await replyCommentPublicly(comment.id, rule.reply_comment);
-              if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
             } catch (dmErr) {
               // FALLBACK: Kalau DM gagal (misal netizen private akun)
               log(`[GAGAL DM] Akun mungkin diprivate. Fallback ke komen publik.`);
               const fallbackText = `Halo kak! Sayang sekali DM kakak tidak bisa kami kirimi pesan 😢. Ini link produknya ya kak: ${post.affiliateLink}`;
               const replyId = await replyCommentPublicly(comment.id, fallbackText);
               if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
+            }
+
+            if (dmSent) {
+              try {
+                // 2. Balas komen publik (Cek DM ya kak). Kegagalan di sini
+                // tidak boleh memicu fallback link publik karena DM sudah
+                // terkirim dan komentar asal tetap ditandai selesai di bawah.
+                const replyId = await replyCommentPublicly(comment.id, rule.reply_comment);
+                if (replyId) { newlyReplied.push(replyId); repliedComments.add(replyId); }
+              } catch (replyErr) {
+                const msg = replyErr.response?.data?.error?.message || replyErr.message;
+                log(`[GAGAL BALAS PUBLIK] DM sudah terkirim, fallback link publik tidak dikirim: ${msg}`);
+              }
             }
             newlyReplied.push(comment.id);
 
