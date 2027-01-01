@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.11 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.12 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -214,7 +214,9 @@ FACEBOOK HALAMAN (caption bisa panjang; gambar JPG/PNG diterima):
                   Cukup tulis linknya ada di balasan komentar. Sekitar
                   3 menit sesudah feed/reels/video tayang, Halaman otomatis
                   komentar pertama "Link produknya di sini ya: <link>"
-                  lalu aplikasi mencoba menyematkan komentar itu)
+                  lalu aplikasi mencoba menyematkan komentar itu.
+                  Isi _link.txt cukup URL saja satu baris; bila agen
+                  menulis kalimat + URL, aplikasi mengambil URL-nya saja)
 
 ATURAN CAPTION:
 - File .txt berisi caption persis seperti akan tampil, UTF-8.
@@ -482,7 +484,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.11";
+const APP_BUILD = "akariupost-v0.5.12";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {

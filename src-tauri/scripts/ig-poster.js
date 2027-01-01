@@ -94,6 +94,14 @@ function readTextSafe(filePath) {
   catch (err) { return ''; }
 }
 
+function normalizeAffiliateLink(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s<>"']*)?/i);
+  if (!match) return '';
+  return match[0].replace(/[.,;:!?)\]}]+$/, '');
+}
+
 // ====================================================
 // CEK KELENGKAPAN .env
 // ====================================================
@@ -444,7 +452,13 @@ async function main() {
 
     try {
       const text = readTextSafe(group.txtPath);
-      const affiliateLink = readTextSafe(group.linkPath);
+      const rawAffiliateLink = readTextSafe(group.linkPath);
+      const affiliateLink = normalizeAffiliateLink(rawAffiliateLink);
+      if (rawAffiliateLink && rawAffiliateLink !== affiliateLink) {
+        log(affiliateLink
+          ? '[LINK] Isi _link.txt dinormalisasi menjadi URL saja.'
+          : '[LINK] Isi _link.txt tidak mengandung URL yang terbaca; link affiliate dilewati.');
+      }
 
       log(`Memposting [${id}] - Tipe: ${group.type.toUpperCase()}`);
       

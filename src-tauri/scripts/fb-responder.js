@@ -47,13 +47,23 @@ function saveJson(filePath, data) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
 }
 
+function normalizeAffiliateLink(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s<>"']*)?/i);
+  if (!match) return '';
+  return match[0].replace(/[.,;:!?)\]}]+$/, '');
+}
+
 // ====================================================
 // 1. AMBIL POSTINGAN & KOMENTAR TERBARU
 // ====================================================
 function getRecentPosts() {
   const index = loadJson(POSTED_INDEX_FILE, []);
   const cutoff = Date.now() - POST_MAX_AGE_HOURS * 60 * 60 * 1000;
-  return index.filter(entry => new Date(entry.postedAt).getTime() >= cutoff);
+  return index
+    .filter(entry => new Date(entry.postedAt).getTime() >= cutoff)
+    .map(entry => ({ ...entry, affiliateLink: normalizeAffiliateLink(entry.affiliateLink) }));
 }
 
 async function fetchComments(postId) {

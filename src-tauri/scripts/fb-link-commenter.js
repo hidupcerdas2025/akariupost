@@ -79,6 +79,14 @@ function releaseLock() {
   lockOwned = false;
 }
 
+function normalizeAffiliateLink(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s<>"']*)?/i);
+  if (!match) return '';
+  return match[0].replace(/[.,;:!?)\]}]+$/, '');
+}
+
 function linkCommentText(affiliateLink) {
   return `Link produknya di sini ya: ${affiliateLink}`;
 }
@@ -131,13 +139,14 @@ async function tryPinComment(commentId) {
 function isDue(entry, now) {
   const job = entry.linkComment;
   if (!job || job.status !== 'pending') return false;
-  if (!entry.postId || !entry.affiliateLink) return false;
+  if (!entry.postId || !normalizeAffiliateLink(entry.affiliateLink)) return false;
   if (!['feed', 'reels', 'video'].includes(entry.postFormat)) return false;
   const dueAt = new Date(job.dueAt || entry.postedAt).getTime();
   return Number.isFinite(dueAt) && dueAt <= now;
 }
 
 async function processEntry(entry) {
+  entry.affiliateLink = normalizeAffiliateLink(entry.affiliateLink);
   const job = entry.linkComment;
   job.attempts = (job.attempts || 0) + 1;
   job.lastAttemptAt = new Date().toISOString();
