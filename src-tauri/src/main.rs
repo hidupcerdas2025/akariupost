@@ -973,7 +973,17 @@ fn package_names_match(a: &str, b: &str, channel: &str) -> bool {
 
 fn is_manifest_file(filename: &str) -> bool {
     let lower = filename.to_lowercase();
-    lower == "antrean.txt" || (lower.starts_with("antrean-") && lower.ends_with(".txt"))
+    // Nama baku antrean-*.txt; alias daftar-antrean*.txt diterima sebagai
+    // pengaman agar kesalahan nama agen tidak menjadi konten teks.
+    lower.ends_with(".txt")
+        && (lower == "antrean.txt"
+            || lower.starts_with("antrean-")
+            || lower == "daftar-antrean.txt"
+            || lower == "daftar_antrean.txt"
+            || lower.starts_with("daftar-antrean-")
+            || lower.starts_with("daftar_antrean-")
+            || lower.starts_with("daftar-antrean_")
+            || lower.starts_with("daftar_antrean_"))
 }
 
 fn valid_target_date(value: &str) -> String {

@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.14 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.15 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -179,7 +179,9 @@ terdaftar antre sesudah paket terdaftar.
 MANIFEST ANTREAN (opsional, untuk menentukan komposisi harian):
 - Pembuat konten menaruh satu file per batch di folder platform yang
   sama dengan paketnya, contoh queue/facebook/antrean-20270102-facebook.txt
-  (juga boleh antrean.txt). Bila lewat Drive/rclone, taruh di
+  (juga boleh antrean.txt). Alias daftar-antrean*.txt diterima sebagai
+  pengaman, tetapi nama baku tetap antrean-YYYYMMDD-platform.txt.
+  Bila lewat Drive/rclone, taruh di
   06-SIAP-POST/facebook, 06-SIAP-POST/instagram, atau
   06-SIAP-POST/threads; rclone memindahkannya ke queue platform itu.
 - Isi satu baris per paket: urutan|nama_paket|jenis|tanggal_target
@@ -530,7 +532,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.14";
+const APP_BUILD = "akariupost-v0.5.15";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {

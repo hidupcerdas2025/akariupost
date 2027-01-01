@@ -8,7 +8,9 @@ const fs = require('fs');
 const path = require('path');
 
 const CHANNELS = ['threads', 'instagram', 'facebook'];
-const MANIFEST_RE = /^antrean(?:-.+)?\.txt$/i;
+// Nama baku antrean-*.txt. Alias daftar-antrean*.txt diterima sebagai
+// pengaman agar kesalahan nama agen tidak berubah menjadi konten teks.
+const MANIFEST_RE = /^(?:antrean|daftar[-_]antrean)(?:[-_].+)?\.txt$/i;
 
 function isManifestFile(fileName) {
   return MANIFEST_RE.test(path.basename(String(fileName || '')));
