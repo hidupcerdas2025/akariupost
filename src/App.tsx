@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 // ====================================================
 const MANUAL_BOOK_TEXT = `=========================================================
       BUKU PANDUAN PENGGUNA (USER MANUAL)
-            AKARIUPOST v0.5.12 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
+            AKARIUPOST v0.5.13 (THREADS + INSTAGRAM + FACEBOOK HALAMAN)
 =========================================================
 
 DAFTAR ISI:
@@ -101,7 +101,9 @@ WAJIB: Klik tombol "⚡ Setup Otomatis" setelah Folder Proyek dipilih.
 ---------------------------------------------------------
 BAGIAN 3: ATURAN PENAMAAN FILE (SANGAT PENTING)
 ---------------------------------------------------------
-Bot membaca urutan antrean berdasarkan waktu file dimasukkan.
+Bot membaca urutan antrean: urutan manual dari Kalender mengalahkan
+manifest antrean, manifest mengalahkan nomor paket di nama file.
+Paket tanpa nomor/manifest memakai urutan lama sebagai cadangan.
 
 1. POSTINGAN BIASA (1 Teks, 1 Gambar/Video) -> Syarat: Nama file sama.
    - promosi.txt
@@ -170,9 +172,39 @@ FOLDER TUJUAN (di dalam folder queue yang dipilih di aplikasi):
 - Facebook  -> queue/facebook
 Jangan taruh bahan di folder queue utama, tidak akan dibaca.
 Satu jam posting = satu konten tayang per platform.
-Urutan tayang = date modified file PALING TUA duluan. File lama yang
-baru disalin bisa melompat ke depan; mengedit caption .txt membuat
-urutan mundur ke belakang.
+Urutan tayang: (1) geser manual naik/turun di Kalender, (2) manifest
+antrean, (3) nomor paket YYYYMMDD-NN di nama file. Paket tidak
+terdaftar antre sesudah paket terdaftar.
+
+MANIFEST ANTREAN (opsional, untuk menentukan komposisi harian):
+- Pembuat konten menaruh satu file per batch di folder platform yang
+  sama dengan paketnya, contoh queue/facebook/antrean-20270102-facebook.txt
+  (juga boleh antrean.txt). Bila lewat Drive/rclone, taruh di
+  06-SIAP-POST/facebook, 06-SIAP-POST/instagram, atau
+  06-SIAP-POST/threads; rclone memindahkannya ke queue platform itu.
+- Isi satu baris per paket: urutan|nama_paket|jenis|tanggal_target
+  Contoh:
+  01|20261231-03-sendok-cetakan-bakso_reels|reels|2027-01-02
+  02|20261231-biasa-simpan-bawang|teks|2027-01-02
+  03|20261231-15-botol-minyak-kaca-feedhalus_feed|feed|2027-01-02
+- Nama paket adalah nama dasar kelompok file (caption + media +
+  _link/_reply/_noreply tetap satu kesatuan).
+- tanggal_target adalah tanggal PALING AWAL boleh tayang (WIB), bukan
+  janji tanggal persis. Paket tidak tayang sebelum tanggal itu; bila
+  slot penuh, paket geser ke slot/hari berikutnya. Bila paket teratas
+  belum jatuh tempo, slot dipakai paket eligible berikutnya supaya
+  tidak terbuang.
+- Manifest diimpor sekali ke queue-order-state.json di Folder Proyek,
+  lalu file manifest diarsipkan ke queue-manifest-archive/<platform>.
+  File manifest tidak pernah jadi postingan. Batch berikutnya tidak
+  menimpa urutan yang sudah terimpor.
+- Anti-dobel: nama dasar yang sudah ada di riwayat tayang platform
+  yang sama dilewati, dicatat di log poster, dan ditandai di Kalender.
+  File-nya tidak dihapus otomatis; periksa/ganti nama bila memang
+  konten baru.
+- Di Kalender, tombol naik/turun pada baris antre mengubah urutan
+  manual platform itu. Urutan manual tersimpan dan mengalahkan
+  manifest maupun nomor paket.
 
 THREADS (caption maks 500 karakter, termasuk spasi):
 - Teks saja        : nama.txt
@@ -326,7 +358,10 @@ d. Token Halaman hasil tukaran tidak kedaluwarsa sendiri,
 7. ANTRIAN & JADWAL
 - Tiap profil queue/posted sendiri-sendiri, bahan masuk subfolder
   threads/instagram/facebook, bukan folder queue utama.
-- Urutan date modified tertua tayang duluan, satu jam satu konten.
+- Urutan tayang: manual Kalender > manifest antrean > nomor paket;
+  satu jam satu konten. Tanggal target manifest adalah tanggal
+  paling awal tayang. Paket nama dasar yang sudah pernah tayang
+  dilewati sebagai dobel dan dicatat di log.
 - Jam yang sudah lewat membuat antrean pindah besok; atur jam
   beberapa menit ke depan lalu Aktifkan Bot lagi.
 - File R2 hanya numpang, otomatis dihapus sesudah tayang.
@@ -413,12 +448,20 @@ interface DashboardState {
   fb_last_post_time: string | null;
   fb_queue_count: number;
   fb_next_in_queue: string | null;
-  queue_threads: string[];
-  queue_instagram: string[];
-  queue_facebook: string[];
+  queue_threads: QueueEntry[];
+  queue_instagram: QueueEntry[];
+  queue_facebook: QueueEntry[];
   posted_threads: PostedEntry[];
   posted_instagram: PostedEntry[];
   posted_facebook: PostedEntry[];
+}
+
+interface QueueEntry {
+  name: string;
+  content_type: string;
+  target_date: string | null;
+  status: "antre" | "dobel";
+  order_source: "manual" | "manifest" | "nomor";
 }
 
 interface PostedEntry {
@@ -484,7 +527,7 @@ function ChoiceButtons({ options, value, onChange }: { options: { value: string;
   );
 }
 
-const APP_BUILD = "akariupost-v0.5.12";
+const APP_BUILD = "akariupost-v0.5.13";
 
 // Fungsi Matematika Waktu (Menghitung jadwal selanjutnya)
 function getNextScheduleInfo(times: string[]) {
@@ -520,30 +563,63 @@ interface CalendarItem {
   platform: PlatformKey;
   name: string;
   when: Date;
-  status: "antre" | "tayang";
+  status: "antre" | "tayang" | "dobel";
+  contentType: string;
+  targetDate: string | null;
+  orderSource: string;
+  queueIndex: number;
+  queueTotal: number;
 }
 
-// Proyeksikan antrean ke slot jam posting berikutnya (satu konten per slot).
-function projectQueue(names: string[], times: string[], platform: PlatformKey): CalendarItem[] {
+function localDateString(d: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// Proyeksikan antrean ke slot jam posting berikutnya (satu konten per
+// slot). Paket belum mencapai tanggal target dilewati untuk slot itu;
+// slot dipakai paket eligible berikutnya, sama seperti poster.
+function projectQueue(entries: QueueEntry[], times: string[], platform: PlatformKey): CalendarItem[] {
   const slots = [...times].filter((t) => /^\d{1,2}:\d{2}$/.test(t)).sort();
+  const queueEntries = entries.filter((e) => e.status === "antre");
   if (slots.length === 0) return [];
   const items: CalendarItem[] = [];
+  const remaining = queueEntries.map((entry, queueIndex) => ({ entry, queueIndex }));
   const now = new Date();
   let dayOffset = 0;
   let slotIdx = 0;
   const slotDate = (offset: number, t: string) => {
     const [h, m] = t.split(":").map(Number);
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, h, m);
-    return d;
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, h, m);
   };
-  while (slotDate(dayOffset, slots[slotIdx]) <= now) {
+  const advanceSlot = () => {
     slotIdx++;
     if (slotIdx >= slots.length) { slotIdx = 0; dayOffset++; }
-  }
-  for (const name of names) {
-    items.push({ platform, name, when: slotDate(dayOffset, slots[slotIdx]), status: "antre" });
-    slotIdx++;
-    if (slotIdx >= slots.length) { slotIdx = 0; dayOffset++; }
+  };
+  while (slotDate(dayOffset, slots[slotIdx]) <= now) advanceSlot();
+  let guard = 0;
+  while (remaining.length > 0 && guard < 10000) {
+    guard++;
+    const when = slotDate(dayOffset, slots[slotIdx]);
+    const slotDay = localDateString(when);
+    const idx = remaining.findIndex(({ entry }) => !entry.target_date || entry.target_date <= slotDay);
+    if (idx < 0) {
+      advanceSlot();
+      continue;
+    }
+    const [{ entry, queueIndex }] = remaining.splice(idx, 1);
+    items.push({
+      platform,
+      name: entry.name,
+      when,
+      status: "antre",
+      contentType: entry.content_type || "text",
+      targetDate: entry.target_date,
+      orderSource: entry.order_source,
+      queueIndex,
+      queueTotal: queueEntries.length,
+    });
+    advanceSlot();
   }
   return items;
 }
@@ -620,6 +696,16 @@ export default function App() {
       const data = await invoke<DashboardState>("get_dashboard_data", { profileId });
       setDashboard(data);
     } catch (e) { console.error("Gagal ambil dashboard:", e); }
+  }
+
+  async function handleMoveQueueItem(platform: PlatformKey, name: string, direction: "up" | "down") {
+    if (!config.id) return;
+    try {
+      await invoke("move_queue_item", { profileId: config.id, channel: platform, name, direction });
+      await fetchDashboardData(config.id);
+    } catch (e) {
+      setStatus(`Gagal menggeser antrean: ${e}`);
+    }
   }
 
   useEffect(() => {
@@ -935,9 +1021,9 @@ export default function App() {
           ...(config.channels.threads.enabled ? projectQueue(dashboard?.queue_threads || [], config.schedule.threads.poster_times, "threads") : []),
           ...(config.channels.instagram.enabled ? projectQueue(dashboard?.queue_instagram || [], config.schedule.instagram.poster_times, "instagram") : []),
           ...(config.channels.facebook.enabled ? projectQueue(dashboard?.queue_facebook || [], config.schedule.facebook.poster_times, "facebook") : []),
-          ...(dashboard?.posted_threads || []).filter((e) => e.posted_at).map((e) => ({ platform: "threads" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
-          ...(dashboard?.posted_instagram || []).filter((e) => e.posted_at).map((e) => ({ platform: "instagram" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
-          ...(dashboard?.posted_facebook || []).filter((e) => e.posted_at).map((e) => ({ platform: "facebook" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const })),
+          ...(dashboard?.posted_threads || []).filter((e) => e.posted_at).map((e) => ({ platform: "threads" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const, contentType: e.post_type || "-", targetDate: null, orderSource: "riwayat", queueIndex: -1, queueTotal: 0 })),
+          ...(dashboard?.posted_instagram || []).filter((e) => e.posted_at).map((e) => ({ platform: "instagram" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const, contentType: e.post_type || "-", targetDate: null, orderSource: "riwayat", queueIndex: -1, queueTotal: 0 })),
+          ...(dashboard?.posted_facebook || []).filter((e) => e.posted_at).map((e) => ({ platform: "facebook" as PlatformKey, name: e.name || e.post_id || "postingan", when: new Date(e.posted_at as string), status: "tayang" as const, contentType: e.post_type || "-", targetDate: null, orderSource: "riwayat", queueIndex: -1, queueTotal: 0 })),
         ].sort((a, b) => a.when.getTime() - b.when.getTime());
         const byDay = new Map<string, CalendarItem[]>();
         for (const it of items) {
@@ -954,6 +1040,11 @@ export default function App() {
         const todayKey = new Date().toDateString();
         const selectedItems = (byDay.get(calSelected) || []).sort((a, b) => a.when.getTime() - b.when.getTime());
         const selectedLabel = new Date(calSelected).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        const duplicateEntries: { platform: PlatformKey; entry: QueueEntry }[] = [
+          ...(config.channels.threads.enabled ? (dashboard?.queue_threads || []).filter((e) => e.status === "dobel").map((entry) => ({ platform: "threads" as PlatformKey, entry })) : []),
+          ...(config.channels.instagram.enabled ? (dashboard?.queue_instagram || []).filter((e) => e.status === "dobel").map((entry) => ({ platform: "instagram" as PlatformKey, entry })) : []),
+          ...(config.channels.facebook.enabled ? (dashboard?.queue_facebook || []).filter((e) => e.status === "dobel").map((entry) => ({ platform: "facebook" as PlatformKey, entry })) : []),
+        ];
         return (
           <section>
             <h2>Kalender Posting</h2>
@@ -961,7 +1052,7 @@ export default function App() {
               {(Object.keys(PLATFORM_META) as PlatformKey[]).map((k) => (
                 <span key={k} className={`calendar-chip ${PLATFORM_META[k].className}`}>{PLATFORM_META[k].label}</span>
               ))}
-              <span className="hint">Klik tanggal untuk melihat rincian hari itu. Antrean diproyeksikan ke slot jam posting berikutnya.</span>
+              <span className="hint">Klik tanggal untuk rincian hari itu. Urutan manual &gt; manifest antrean &gt; nomor paket; tombol naik/turun mengubah urutan manual platform.</span>
             </div>
             <div className="calendar-nav">
               <button type="button" onClick={() => setCalMonth(new Date(year, month - 1, 1))}>‹ Bulan lalu</button>
@@ -1003,13 +1094,35 @@ export default function App() {
               <div className="calendar-day-title">{selectedLabel}</div>
               {selectedItems.length === 0 && <p className="hint">Tidak ada antrean atau riwayat tayang di tanggal ini.</p>}
               {selectedItems.map((it, i) => (
-                <div key={i} className={`calendar-row ${PLATFORM_META[it.platform].className} ${it.status === "tayang" ? "is-posted" : ""}`}>
+                <div key={`${it.platform}-${it.name}-${i}`} className={`calendar-row ${PLATFORM_META[it.platform].className} ${it.status === "tayang" ? "is-posted" : ""}`}>
                   <span className="calendar-time">{it.when.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</span>
                   <span className={`calendar-chip ${PLATFORM_META[it.platform].className}`}>{PLATFORM_META[it.platform].label}</span>
-                  <span className="calendar-name">{it.name}</span>
-                  <span className="calendar-status">{it.status === "tayang" ? "✅ Tayang" : "🕐 Antre"}</span>
+                  <span className="calendar-type">{it.contentType}</span>
+                  <span className="calendar-name" title={it.name}>{it.name}{it.targetDate ? ` · target ${it.targetDate}` : ""}</span>
+                  <span className="calendar-status">{it.status === "tayang" ? "✅ Tayang" : `🕐 Antre (${it.orderSource})`}</span>
+                  {it.status === "antre" && (
+                    <span className="calendar-actions">
+                      <button type="button" title="Geser naik" disabled={it.queueIndex <= 0} onClick={() => handleMoveQueueItem(it.platform, it.name, "up")}>↑</button>
+                      <button type="button" title="Geser turun" disabled={it.queueIndex >= it.queueTotal - 1} onClick={() => handleMoveQueueItem(it.platform, it.name, "down")}>↓</button>
+                    </span>
+                  )}
                 </div>
               ))}
+              {duplicateEntries.length > 0 && (
+                <div className="calendar-duplicates">
+                  <div className="calendar-day-title">⚠️ Dilewati anti-dobel</div>
+                  {duplicateEntries.map(({ platform, entry }) => (
+                    <div key={`${platform}-${entry.name}`} className={`calendar-row ${PLATFORM_META[platform].className} is-duplicate`}>
+                      <span className="calendar-time">—</span>
+                      <span className={`calendar-chip ${PLATFORM_META[platform].className}`}>{PLATFORM_META[platform].label}</span>
+                      <span className="calendar-type">{entry.content_type}</span>
+                      <span className="calendar-name" title={entry.name}>{entry.name}</span>
+                      <span className="calendar-status">⛔ Sudah pernah tayang</span>
+                    </div>
+                  ))}
+                  <p className="hint">Paket dobel tidak dijadwalkan dan file-nya tidak dihapus otomatis. Ganti nama dasar bila ini konten baru.</p>
+                </div>
+              )}
             </div>
           </section>
         );

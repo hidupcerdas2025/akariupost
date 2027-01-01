@@ -25,6 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
 const { S3Client, PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const queueOrder = require('./queue-order');
 
 // Konfigurasi Folder & File
 const QUEUE_DIR = process.env.QUEUE_FOLDER || path.join(__dirname, 'queue');
@@ -37,6 +38,8 @@ const POSTED_INDEX_FILE = path.join(__dirname, 'posted-index.json');
 const THREAD_STATE_FILE = path.join(__dirname, 'thread-state.json');
 const FAILED_ITEMS_FILE = path.join(__dirname, 'failed-items.json');
 const LOCK_FILE = path.join(__dirname, 'thread-poster.lock');
+const QUEUE_ORDER_STATE_FILE = path.join(__dirname, 'queue-order-state.json');
+const QUEUE_MANIFEST_ARCHIVE_DIR = path.join(__dirname, 'queue-manifest-archive', 'threads');
 
 const MAX_FAILURES = 3;
 const DELAY_BETWEEN_PARTS_MS = 60 * 1000; // Jeda antar part (1 menit)
@@ -165,6 +168,7 @@ function scanQueue() {
   const groups = {};
 
   for (const fileName of fs.readdirSync(QUEUE_DIR)) {
+    if (queueOrder.isManifestFile(fileName)) continue;
     const fullPath = path.join(QUEUE_DIR, fileName);
     if (!fs.statSync(fullPath).isFile()) continue;
 
@@ -225,22 +229,18 @@ function scanQueue() {
   return groups;
 }
 
-// Urutan tayang: paket lama tanpa nomor dulu (date modified tertua),
-// lalu paket bernomor tanggal-urutan (mis. 20261231-01-...) sesuai nomornya.
-// Nomor di nama file tidak berubah walau agen edit bulk / upload Drive /
-// rclone mengacak date modified.
-function queueOrderCompare(a, b) {
-  const key = (c) => {
-    const m = c.id.match(/^(\d{8}-\d{2})-/);
-    return m ? [1, m[1]] : [0, ''];
-  };
-  const ka = key(a), kb = key(b);
-  if (ka[0] !== kb[0]) return ka[0] - kb[0];
-  if (ka[1] !== kb[1]) return ka[1] < kb[1] ? -1 : 1;
-  return a.time - b.time;
-}
-
+// Urutan tayang 0.5.13: manual > manifest antrean > nomor paket.
+// Paket lama tanpa nomor tetap sebelum paket bernomor di kelompok
+// tidak terdaftar. Manifest diimpor ke queue-order-state.json lalu
+// diarsipkan; file manifest sendiri tidak pernah jadi postingan.
 function getNextItem() {
+  const state = queueOrder.importManifests({
+    queueDir: QUEUE_DIR,
+    stateFile: QUEUE_ORDER_STATE_FILE,
+    archiveDir: QUEUE_MANIFEST_ARCHIVE_DIR,
+    channel: 'threads',
+    log,
+  });
   const groups = scanQueue();
   const states = readJsonSafe(THREAD_STATE_FILE, {});
   const candidates = [];
@@ -248,15 +248,20 @@ function getNextItem() {
   for (const [id, group] of Object.entries(groups)) {
     const hasPostablePart = Object.values(group.parts).some(p => p.txtPath || p.slides.length > 0);
     if (!hasPostablePart && !states[id]) continue;
-    candidates.push({ id, group, time: states[id] ? 0 : group.earliestTime });
+    candidates.push({ id, group, time: group.earliestTime, resume: !!states[id] });
   }
 
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => {
-    if ((a.time === 0) !== (b.time === 0)) return a.time === 0 ? -1 : 1;
-    return queueOrderCompare(a, b);
-  });
-  return candidates[0]; 
+  const postedNames = queueOrder.postedNameSet(readJsonSafe(POSTED_INDEX_FILE, []), 'threads');
+  const { item, skipped } = queueOrder.selectNextCandidate(candidates, state, 'threads', { postedNames });
+  for (const skip of skipped) {
+    if (skip.reason === 'dobel') {
+      log(`[ANTI-DOBEL] ${skip.candidate.id} dilewati: nama dasar sudah ada di riwayat tayang Threads. File dibiarkan di queue.`);
+    } else if (skip.reason === 'belum-jatuh-tempo') {
+      log(`[ANTREAN] ${skip.candidate.id} belum boleh tayang sebelum ${skip.candidate.targetDate}; slot dipakai paket eligible berikutnya bila ada.`);
+    }
+  }
+  return item;
 }
 
 // ====================================================

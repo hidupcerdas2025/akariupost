@@ -38,6 +38,7 @@ const SCRIPT_IG_REFRESH_TOKEN: &str = include_str!("../scripts/ig-refresh-token.
 const SCRIPT_FB_POSTER: &str = include_str!("../scripts/fb-poster.js");
 const SCRIPT_FB_RESPONDER: &str = include_str!("../scripts/fb-responder.js");
 const SCRIPT_FB_LINK_COMMENTER: &str = include_str!("../scripts/fb-link-commenter.js");
+const SCRIPT_QUEUE_ORDER: &str = include_str!("../scripts/queue-order.js");
 const SCRIPT_TRIGGER_RULES: &str = include_str!("../scripts/trigger-rules.json");
 const SCRIPT_PACKAGE_JSON: &str = include_str!("../scripts/package.json");
 
@@ -166,13 +167,86 @@ struct DashboardState {
     fb_last_post_time: Option<String>,
     fb_queue_count: usize,
     fb_next_in_queue: Option<String>,
-    // Untuk tab Kalender: antrean terurut (tertua dulu) + riwayat tayang.
-    queue_threads: Vec<String>,
-    queue_instagram: Vec<String>,
-    queue_facebook: Vec<String>,
+    // Untuk tab Kalender: antrean terurut manual > manifest > nomor paket.
+    queue_threads: Vec<QueueEntry>,
+    queue_instagram: Vec<QueueEntry>,
+    queue_facebook: Vec<QueueEntry>,
     posted_threads: Vec<PostedEntry>,
     posted_instagram: Vec<PostedEntry>,
     posted_facebook: Vec<PostedEntry>,
+}
+
+#[derive(Serialize, Clone)]
+struct QueueEntry {
+    name: String,
+    content_type: String,
+    target_date: Option<String>,
+    status: String, // "antre" atau "dobel"
+    order_source: String, // "manual", "manifest", atau "nomor"
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+struct QueueManifestEntry {
+    name: String,
+    #[serde(rename = "type")]
+    content_type: String,
+    #[serde(rename = "targetDate")]
+    target_date: String,
+    manifest: String,
+    order: i64,
+    seq: i64,
+    #[serde(rename = "importedAt")]
+    imported_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+struct ImportedManifest {
+    file: String,
+    hash: String,
+    #[serde(rename = "importedAt")]
+    imported_at: String,
+    #[serde(rename = "archivedTo")]
+    archived_to: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+struct QueueChannelState {
+    #[serde(rename = "manualOrder")]
+    manual_order: Vec<String>,
+    #[serde(rename = "manifestEntries")]
+    manifest_entries: Vec<QueueManifestEntry>,
+    #[serde(rename = "importedManifests")]
+    imported_manifests: Vec<ImportedManifest>,
+    #[serde(rename = "nextSeq")]
+    next_seq: i64,
+}
+
+impl Default for QueueChannelState {
+    fn default() -> Self {
+        Self { manual_order: Vec::new(), manifest_entries: Vec::new(), imported_manifests: Vec::new(), next_seq: 1 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+struct QueueOrderChannels {
+    threads: QueueChannelState,
+    instagram: QueueChannelState,
+    facebook: QueueChannelState,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+struct QueueOrderState {
+    version: u32,
+    channels: QueueOrderChannels,
+}
+
+impl Default for QueueOrderState {
+    fn default() -> Self { Self { version: 1, channels: QueueOrderChannels::default() } }
 }
 
 #[derive(Serialize, Clone)]
@@ -748,6 +822,16 @@ fn setup_project(app: tauri::AppHandle, profile: Profile) -> Result<Vec<String>,
     log.push(write_embedded_always(&project, "fb-poster.js", SCRIPT_FB_POSTER));
     log.push(write_embedded_always(&project, "fb-responder.js", SCRIPT_FB_RESPONDER));
     log.push(write_embedded_always(&project, "fb-link-commenter.js", SCRIPT_FB_LINK_COMMENTER));
+    log.push(write_embedded_always(&project, "queue-order.js", SCRIPT_QUEUE_ORDER));
+    // State urutan antrean tidak boleh tertimpa Setup Otomatis ulang.
+    let queue_order_state = serde_json::to_string_pretty(&QueueOrderState::default()).unwrap_or_else(|_| "{}".to_string());
+    log.push(write_embedded_if_missing(&project, "queue-order-state.json", &queue_order_state));
+    for channel in ["threads", "instagram", "facebook"] {
+        let archive = std::path::Path::new(&project).join("queue-manifest-archive").join(channel);
+        if let Err(e) = fs::create_dir_all(&archive) {
+            log.push(format!("GAGAL membuat arsip manifest {channel}: {e}"));
+        }
+    }
     log.push(write_embedded_if_missing(&project, "trigger-rules.json", SCRIPT_TRIGGER_RULES));
     log.push(write_embedded_if_missing(&project, "package.json", SCRIPT_PACKAGE_JSON));
 
@@ -826,68 +910,447 @@ fn read_last_posted(project: &str, index_filename: &str) -> (Option<String>, Opt
 
 // Nama dasar kelompok antrean dari nama file, per aturan penamaan channel.
 fn queue_base_name(filename: &str, channel: &str) -> String {
-    let base = filename.split('.').next().unwrap_or("").to_string();
+    let base = filename.rsplit_once('.').map(|(b, _)| b).unwrap_or(filename);
+    canonical_package_name(base, channel)
+}
+
+fn canonical_package_name(raw: &str, channel: &str) -> String {
+    let mut name = raw.trim().to_string();
+    for ext in [".txt", ".jpg", ".jpeg", ".png", ".mp4"] {
+        if name.to_lowercase().ends_with(ext) {
+            name.truncate(name.len() - ext.len());
+            break;
+        }
+    }
+    let strip_suffix = |value: &str, suffixes: &[&str]| -> String {
+        let lower = value.to_lowercase();
+        for suffix in suffixes {
+            if lower.ends_with(suffix) {
+                return value[..value.len() - suffix.len()].to_string();
+            }
+        }
+        value.to_string()
+    };
+    let strip_numbered = |value: &str, marker: &str| -> String {
+        let lower = value.to_lowercase();
+        if let Some(idx) = lower.rfind(marker) {
+            let tail = &lower[idx + marker.len()..];
+            if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) {
+                return value[..idx].to_string();
+            }
+        }
+        value.to_string()
+    };
     if channel == "instagram" || channel == "facebook" {
-        // Aturan inm/FB: _link, _slideN, dan akhiran _feed/_reels/_story/
-        // _video adalah bagian dari nama kelompok yang sama.
-        let mut b = base.replace("_link", "");
-        if let Some(idx) = b.find("_slide") {
-            b = b[..idx].to_string();
-        }
-        b
+        name = strip_suffix(&name, &["_link", "_noreply"]);
+        name = strip_numbered(&name, "_slide");
+        name = strip_suffix(&name, &["_link", "_noreply"]);
     } else {
-        let b = base.replace("_reply", "");
-        if let Some(idx) = b.find("_part") {
-            b[..idx].to_string()
-        } else {
-            b
+        name = strip_suffix(&name, &["_reply"]);
+        name = strip_numbered(&name, "_slide");
+        name = strip_numbered(&name, "_part");
+        name = strip_suffix(&name, &["_reply"]);
+    }
+    name.trim().to_string()
+}
+
+fn package_names_match(a: &str, b: &str, channel: &str) -> bool {
+    let ca = canonical_package_name(a, channel).to_lowercase();
+    let cb = canonical_package_name(b, channel).to_lowercase();
+    if ca == cb { return true; }
+    let strip_type = |value: &str| -> String {
+        for suffix in ["_feed", "_reels", "_video", "_story"] {
+            if value.ends_with(suffix) {
+                return value[..value.len() - suffix.len()].to_string();
+            }
         }
+        value.to_string()
+    };
+    strip_type(&ca) == strip_type(&cb)
+        || ca.starts_with(&format!("{cb}_"))
+        || cb.starts_with(&format!("{ca}_"))
+}
+
+fn is_manifest_file(filename: &str) -> bool {
+    let lower = filename.to_lowercase();
+    lower == "antrean.txt" || (lower.starts_with("antrean-") && lower.ends_with(".txt"))
+}
+
+fn valid_target_date(value: &str) -> String {
+    let s = value.trim();
+    let bytes = s.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' { return String::new(); }
+    let parse = |a: usize, b: usize| s[a..b].parse::<i64>().unwrap_or(-1);
+    let (y, m, d) = (parse(0, 4), parse(5, 7), parse(8, 10));
+    if y < 1 || !(1..=12).contains(&m) || d < 1 { return String::new(); }
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if d > days[(m - 1) as usize] { return String::new(); }
+    s.to_string()
+}
+
+fn normalize_queue_type(value: &str, package_name: &str) -> String {
+    let raw = value.trim().to_lowercase();
+    let normalized = match raw.as_str() {
+        "teks" | "text" => "text",
+        "feed" | "foto" | "gambar" | "carousel" | "multi-foto" => "feed",
+        "reels" | "reel" => "reels",
+        "video" => "video",
+        "story" => "story",
+        "utas" | "thread" => "thread",
+        _ => "",
+    };
+    if !normalized.is_empty() { return normalized.to_string(); }
+    let lower = package_name.to_lowercase();
+    if lower.ends_with("_reels") { "reels".into() }
+    else if lower.ends_with("_video") { "video".into() }
+    else if lower.ends_with("_story") { "story".into() }
+    else if lower.ends_with("_feed") { "feed".into() }
+    else if raw.is_empty() { "text".into() } else { raw }
+}
+
+fn queue_order_state_path(project: &str) -> std::path::PathBuf {
+    std::path::Path::new(project).join("queue-order-state.json")
+}
+
+fn read_queue_order_state(project: &str) -> QueueOrderState {
+    let path = queue_order_state_path(project);
+    if let Ok(content) = fs::read_to_string(&path) {
+        if content.trim().is_empty() { return QueueOrderState::default(); }
+        match serde_json::from_str::<QueueOrderState>(&content) {
+            Ok(mut state) => {
+                state.version = 1;
+                for channel in ["threads", "instagram", "facebook"] {
+                    let ch = queue_channel_state_mut(&mut state, channel);
+                    let max_seq = ch.manifest_entries.iter().map(|e| e.seq).max().unwrap_or(0);
+                    if ch.next_seq <= max_seq { ch.next_seq = max_seq + 1; }
+                }
+                return state;
+            }
+            Err(_) => {
+                let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+                let _ = fs::copy(&path, format!("{}.{millis}.bak", path.to_string_lossy()));
+            }
+        }
+    }
+    QueueOrderState::default()
+}
+
+fn write_queue_order_state(project: &str, state: &QueueOrderState) -> Result<(), String> {
+    let path = queue_order_state_path(project);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Gagal membuat folder proyek: {e}"))?;
+    }
+    let content = serde_json::to_string_pretty(state).map_err(|e| format!("Gagal membuat queue-order-state.json: {e}"))?;
+    let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let tmp = format!("{}.{millis}.tmp", path.to_string_lossy());
+    fs::write(&tmp, content).map_err(|e| format!("Gagal menulis state antrean: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("Gagal menyimpan state antrean: {e}"))
+}
+
+fn queue_channel_state<'a>(state: &'a QueueOrderState, channel: &str) -> &'a QueueChannelState {
+    match channel {
+        "instagram" => &state.channels.instagram,
+        "facebook" => &state.channels.facebook,
+        _ => &state.channels.threads,
     }
 }
 
-// Kelompok antrean terurut dari date modified tertua (urutan tayang),
-// sama seperti urutan yang dipakai script poster.
-fn scan_queue_folder(queue_effective: &str, channel: &str) -> Vec<String> {
-    let mut earliest: std::collections::HashMap<String, std::time::SystemTime> =
-        std::collections::HashMap::new();
-    if queue_effective.is_empty() {
-        return Vec::new();
+fn queue_channel_state_mut<'a>(state: &'a mut QueueOrderState, channel: &str) -> &'a mut QueueChannelState {
+    match channel {
+        "instagram" => &mut state.channels.instagram,
+        "facebook" => &mut state.channels.facebook,
+        _ => &mut state.channels.threads,
     }
+}
+
+fn manifest_content_hash(content: &str) -> String {
+    // FNV-1a 64-bit, sama dengan queue-order.js.
+    let mut hash: u64 = 14695981039346656037;
+    for byte in content.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    format!("{hash:016x}")
+}
+
+fn now_iso_approx() -> String {
+    // Cukup untuk catatan impor; tanggal target tidak memakai nilai ini.
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    format!("unix:{secs}")
+}
+
+// Impor manifest antrean dari queue platform ke state persisten, lalu
+// arsipkan file manifest. Hash yang sudah tercatat tidak diimpor ulang.
+fn import_queue_manifests(project: &str, queue_effective: &str, channel: &str) -> QueueOrderState {
+    let mut state = read_queue_order_state(project);
+    if queue_effective.is_empty() { return state; }
+    let queue_path = std::path::Path::new(queue_effective);
+    let entries = match fs::read_dir(queue_path) {
+        Ok(entries) => entries,
+        Err(_) => return state,
+    };
+    let mut manifests: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if is_manifest_file(&name) && entry.metadata().map(|m| m.is_file()).unwrap_or(false) {
+                Some(name)
+            } else { None }
+        })
+        .collect();
+    manifests.sort();
+    if manifests.is_empty() { return state; }
+
+    let archive_dir = std::path::Path::new(project).join("queue-manifest-archive").join(channel);
+    let _ = fs::create_dir_all(&archive_dir);
+    let mut changed = false;
+
+    for file_name in manifests {
+        let full_path = queue_path.join(&file_name);
+        let content = match fs::read_to_string(&full_path) {
+            Ok(content) => content,
+            Err(_) => continue,
+        };
+        let hash = manifest_content_hash(&content);
+        let already = queue_channel_state(&state, channel)
+            .imported_manifests.iter().any(|m| m.hash == hash);
+        if !already {
+            let mut parsed: Vec<(i64, usize, QueueManifestEntry)> = Vec::new();
+            for (idx, line) in content.trim_start_matches('\u{feff}').lines().enumerate() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') { continue; }
+                let parts: Vec<&str> = trimmed.split('|').map(|p| p.trim()).collect();
+                if parts.len() < 2 || parts[1].is_empty() { continue; }
+                let order = parts[0].parse::<i64>().unwrap_or((idx + 1) as i64);
+                let name = canonical_package_name(parts[1], channel);
+                if name.is_empty() { continue; }
+                parsed.push((order, idx + 1, QueueManifestEntry {
+                    name: name.clone(),
+                    content_type: normalize_queue_type(parts.get(2).copied().unwrap_or(""), &name),
+                    target_date: valid_target_date(parts.get(3).copied().unwrap_or("")),
+                    manifest: file_name.clone(),
+                    order,
+                    seq: 0,
+                    imported_at: now_iso_approx(),
+                }));
+            }
+            parsed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            let channel_state = queue_channel_state_mut(&mut state, channel);
+            for (_, _, entry) in parsed {
+                if let Some(existing) = channel_state.manifest_entries.iter_mut()
+                    .find(|e| package_names_match(&e.name, &entry.name, channel)) {
+                    existing.content_type = entry.content_type;
+                    if !entry.target_date.is_empty() { existing.target_date = entry.target_date; }
+                } else {
+                    let mut entry = entry;
+                    entry.seq = channel_state.next_seq;
+                    channel_state.next_seq += 1;
+                    channel_state.manifest_entries.push(entry);
+                }
+            }
+            channel_state.imported_manifests.push(ImportedManifest {
+                file: file_name.clone(),
+                hash: hash.clone(),
+                imported_at: now_iso_approx(),
+                archived_to: String::new(),
+            });
+            changed = true;
+        }
+
+        // Simpan state sebelum manifest dipindah agar impor tidak hilang
+        // bila proses berhenti di tengah pengarsipan.
+        if changed {
+            let _ = write_queue_order_state(project, &state);
+            changed = false;
+        }
+        let mut dest = archive_dir.join(&file_name);
+        if dest.exists() {
+            let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            let stem = file_name.trim_end_matches(".txt").trim_end_matches(".TXT");
+            dest = archive_dir.join(format!("{stem}-{millis}.txt"));
+        }
+        let archived = fs::rename(&full_path, &dest).or_else(|_| {
+            fs::copy(&full_path, &dest).and_then(|_| fs::remove_file(&full_path))
+        });
+        if archived.is_ok() {
+            let channel_state = queue_channel_state_mut(&mut state, channel);
+            if let Some(record) = channel_state.imported_manifests.iter_mut().find(|m| m.hash == hash) {
+                record.archived_to = dest.to_string_lossy().to_string();
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let _ = write_queue_order_state(project, &state);
+    }
+    state
+}
+
+fn posted_package_names(project: &str, index_filename: &str, channel: &str) -> Vec<String> {
+    read_posted_entries(project, index_filename)
+        .into_iter()
+        .filter_map(|e| e.name)
+        .map(|name| canonical_package_name(&name, channel))
+        .collect()
+}
+
+fn infer_queue_type(name: &str, filenames: &[String], channel: &str) -> String {
+    let by_name = normalize_queue_type("", name);
+    if by_name != "text" { return by_name; }
+    let lower_files: Vec<String> = filenames.iter().map(|f| f.to_lowercase()).collect();
+    if channel == "threads" && lower_files.iter().any(|f| f.contains("_part")) { return "thread".into(); }
+    if lower_files.iter().any(|f| f.ends_with(".mp4")) { return "video".into(); }
+    if lower_files.iter().any(|f| f.ends_with(".jpg") || f.ends_with(".jpeg") || f.ends_with(".png")) {
+        return if channel == "threads" { "feed".into() } else { "feed".into() };
+    }
+    "text".into()
+}
+
+// Kelompok antrean terurut manual > manifest > nomor paket. Paket tidak
+// terdaftar memakai perilaku lama: tanpa nomor dulu, lalu nomor paket.
+fn scan_queue_folder(project: &str, queue_effective: &str, channel: &str, posted_index: &str) -> Vec<QueueEntry> {
+    if queue_effective.is_empty() { return Vec::new(); }
+    let state = import_queue_manifests(project, queue_effective, channel);
+    let channel_state = queue_channel_state(&state, channel).clone();
+    let posted_names = posted_package_names(project, posted_index, channel);
+
+    struct GroupInfo {
+        earliest: SystemTime,
+        filenames: Vec<String>,
+    }
+    let mut groups: std::collections::HashMap<String, GroupInfo> = std::collections::HashMap::new();
     if let Ok(entries) = fs::read_dir(queue_effective) {
         for entry in entries.flatten() {
             if let Ok(meta) = entry.metadata() {
                 if meta.is_file() {
                     let filename = entry.file_name().to_string_lossy().to_string();
+                    if is_manifest_file(&filename) { continue; }
                     let base_clean = queue_base_name(&filename, channel);
-                    // Pakai Date modified agar sama persis dengan Windows Explorer
-                    let file_time = meta.modified().unwrap_or_else(|_| meta.created().unwrap_or(std::time::SystemTime::now()));
-                    let slot = earliest.entry(base_clean).or_insert(file_time);
-                    if file_time < *slot {
-                        *slot = file_time;
-                    }
+                    if base_clean.is_empty() { continue; }
+                    let file_time = meta.modified().unwrap_or_else(|_| meta.created().unwrap_or_else(|_| SystemTime::now()));
+                    let group = groups.entry(base_clean).or_insert_with(|| GroupInfo { earliest: file_time, filenames: Vec::new() });
+                    if file_time < group.earliest { group.earliest = file_time; }
+                    group.filenames.push(filename);
                 }
             }
         }
     }
-    let mut names: Vec<(String, std::time::SystemTime)> = earliest.into_iter().collect();
-    // Sama seperti script poster: tanpa nomor dulu (date modified tertua),
-    // lalu bernomor tanggal-urutan (20261231-01-...) sesuai nomornya.
-    let order_key = |n: &str| -> (u8, String) {
-        let b = n.as_bytes();
-        let numbered = b.len() > 11
-            && b[..8].iter().all(|c| c.is_ascii_digit())
-            && b[8] == b'-'
-            && b[9..11].iter().all(|c| c.is_ascii_digit())
-            && b[11] == b'-';
-        if numbered { (1, n[..11].to_string()) } else { (0, String::new()) }
-    };
-    names.sort_by(|a, b| {
-        order_key(&a.0)
-            .cmp(&order_key(&b.0))
-            .then_with(|| a.1.cmp(&b.1))
-            .then_with(|| a.0.cmp(&b.0))
+
+    struct Sortable {
+        entry: QueueEntry,
+        tier: u8,
+        manual_index: usize,
+        manifest_seq: i64,
+        numbered: bool,
+        number_key: String,
+        earliest: SystemTime,
+    }
+    let mut sortable: Vec<Sortable> = groups.into_iter().map(|(name, group)| {
+        let manual_index = channel_state.manual_order.iter()
+            .position(|n| package_names_match(n, &name, channel));
+        let manifest_entry = channel_state.manifest_entries.iter()
+            .find(|e| package_names_match(&e.name, &name, channel));
+        let duplicate = posted_names.iter().any(|n| package_names_match(n, &name, channel));
+        let bytes = name.as_bytes();
+        let numbered = bytes.len() > 11
+            && bytes[..8].iter().all(|c| c.is_ascii_digit())
+            && bytes[8] == b'-'
+            && bytes[9..11].iter().all(|c| c.is_ascii_digit())
+            && bytes[11] == b'-';
+        let tier = if manual_index.is_some() { 0 } else if manifest_entry.is_some() { 1 } else { 2 };
+        Sortable {
+            entry: QueueEntry {
+                content_type: manifest_entry.map(|e| e.content_type.clone())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| infer_queue_type(&name, &group.filenames, channel)),
+                target_date: manifest_entry.map(|e| e.target_date.clone()).filter(|d| !d.is_empty()),
+                status: if duplicate { "dobel".into() } else { "antre".into() },
+                order_source: match tier { 0 => "manual".into(), 1 => "manifest".into(), _ => "nomor".into() },
+                name,
+            },
+            tier,
+            manual_index: manual_index.unwrap_or(usize::MAX),
+            manifest_seq: manifest_entry.map(|e| e.seq).unwrap_or(i64::MAX),
+            numbered,
+            number_key: if numbered { group.filenames.first().map(|_| String::new()).unwrap_or_default() } else { String::new() },
+            earliest: group.earliest,
+        }
+    }).collect();
+    // number_key diisi dari nama paket (bukan nama file pertama).
+    for item in sortable.iter_mut() {
+        if item.numbered && item.entry.name.len() >= 11 {
+            item.number_key = item.entry.name[..11].to_string();
+        }
+    }
+    sortable.sort_by(|a, b| {
+        a.tier.cmp(&b.tier)
+            .then_with(|| if a.tier == 0 { a.manual_index.cmp(&b.manual_index) } else { std::cmp::Ordering::Equal })
+            .then_with(|| if a.tier == 1 { a.manifest_seq.cmp(&b.manifest_seq) } else { std::cmp::Ordering::Equal })
+            .then_with(|| if a.tier == 2 { a.numbered.cmp(&b.numbered) } else { std::cmp::Ordering::Equal })
+            .then_with(|| if a.tier == 2 { a.number_key.cmp(&b.number_key) } else { std::cmp::Ordering::Equal })
+            .then_with(|| a.earliest.cmp(&b.earliest))
+            .then_with(|| a.entry.name.cmp(&b.entry.name))
     });
-    names.into_iter().map(|(n, _)| n).collect()
+    sortable.into_iter().map(|item| item.entry).collect()
+}
+
+fn today_wib_string() -> String {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) + 7 * 3600;
+    let days = secs.div_euclid(86400);
+    // Algoritme civil-from-days (Howard Hinnant).
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}")
+}
+
+fn next_eligible_queue_name(entries: &[QueueEntry]) -> Option<String> {
+    let today = today_wib_string();
+    entries.iter()
+        .find(|e| e.status == "antre" && e.target_date.as_deref().map(|d| d <= today.as_str()).unwrap_or(true))
+        .map(|e| e.name.clone())
+}
+
+#[tauri::command]
+fn move_queue_item(app: tauri::AppHandle, profile_id: String, channel: String, name: String, direction: String) -> Result<(), String> {
+    if !["threads", "instagram", "facebook"].contains(&channel.as_str()) {
+        return Err(format!("Channel tidak dikenal: {channel}"));
+    }
+    let delta: i64 = match direction.as_str() {
+        "up" => -1,
+        "down" => 1,
+        _ => return Err("Arah geser harus up atau down.".into()),
+    };
+    let store = read_store(&app)?;
+    let profile = store.profiles.iter().find(|p| p.id == profile_id).ok_or("Profil tidak ditemukan")?;
+    if profile.project_folder.trim().is_empty() { return Err("Folder proyek belum diisi.".into()); }
+    let project = profile.project_folder.trim_end_matches('\\').to_string();
+    let queue = effective_channel_folder(&profile.queue_folder, &channel);
+    let posted_index = match channel.as_str() {
+        "instagram" => "ig-posted-index.json",
+        "facebook" => "fb-posted-index.json",
+        _ => "posted-index.json",
+    };
+    let entries = scan_queue_folder(&project, &queue, &channel, posted_index);
+    let mut names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+    let index = names.iter().position(|n| package_names_match(n, &name, &channel))
+        .ok_or("Paket tidak ditemukan di antrean.")?;
+    let target = index as i64 + delta;
+    if target < 0 || target as usize >= names.len() {
+        return Ok(());
+    }
+    names.swap(index, target as usize);
+    let mut state = read_queue_order_state(&project);
+    queue_channel_state_mut(&mut state, &channel).manual_order = names;
+    write_queue_order_state(&project, &state)
 }
 
 // Semua entri posted-index untuk tab Kalender (terbaru di akhir).
@@ -948,9 +1411,9 @@ fn get_dashboard_data(app: tauri::AppHandle, profile_id: String) -> Result<Dashb
     state.last_post_type = ty;
     state.last_post_time = time;
 
-    state.queue_threads = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "threads"), "threads");
-    state.queue_count = state.queue_threads.len();
-    state.next_in_queue = state.queue_threads.first().cloned();
+    state.queue_threads = scan_queue_folder(project, &effective_channel_folder(&profile.queue_folder, "threads"), "threads", "posted-index.json");
+    state.queue_count = state.queue_threads.iter().filter(|e| e.status == "antre").count();
+    state.next_in_queue = next_eligible_queue_name(&state.queue_threads);
     state.posted_threads = read_posted_entries(project, "posted-index.json");
 
     let (id, ty, time) = read_last_posted(project, "ig-posted-index.json");
@@ -958,9 +1421,9 @@ fn get_dashboard_data(app: tauri::AppHandle, profile_id: String) -> Result<Dashb
     state.ig_last_post_type = ty;
     state.ig_last_post_time = time;
 
-    state.queue_instagram = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "instagram"), "instagram");
-    state.ig_queue_count = state.queue_instagram.len();
-    state.ig_next_in_queue = state.queue_instagram.first().cloned();
+    state.queue_instagram = scan_queue_folder(project, &effective_channel_folder(&profile.queue_folder, "instagram"), "instagram", "ig-posted-index.json");
+    state.ig_queue_count = state.queue_instagram.iter().filter(|e| e.status == "antre").count();
+    state.ig_next_in_queue = next_eligible_queue_name(&state.queue_instagram);
     state.posted_instagram = read_posted_entries(project, "ig-posted-index.json");
 
     let (id, ty, time) = read_last_posted(project, "fb-posted-index.json");
@@ -968,9 +1431,9 @@ fn get_dashboard_data(app: tauri::AppHandle, profile_id: String) -> Result<Dashb
     state.fb_last_post_type = ty;
     state.fb_last_post_time = time;
 
-    state.queue_facebook = scan_queue_folder(&effective_channel_folder(&profile.queue_folder, "facebook"), "facebook");
-    state.fb_queue_count = state.queue_facebook.len();
-    state.fb_next_in_queue = state.queue_facebook.first().cloned();
+    state.queue_facebook = scan_queue_folder(project, &effective_channel_folder(&profile.queue_folder, "facebook"), "facebook", "fb-posted-index.json");
+    state.fb_queue_count = state.queue_facebook.iter().filter(|e| e.status == "antre").count();
+    state.fb_next_in_queue = next_eligible_queue_name(&state.queue_facebook);
     state.posted_facebook = read_posted_entries(project, "fb-posted-index.json");
 
     Ok(state)
@@ -1312,6 +1775,7 @@ fn main() {
             detect_node_path,
             disable_schedule, 
             get_dashboard_data,
+            move_queue_item,
             check_token,
             threads_keyword_search,
             threads_get_post,
